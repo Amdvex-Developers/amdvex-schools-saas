@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   Bell,
   BookOpen,
@@ -241,7 +241,7 @@ export function AttendanceWorkspace({
           </CardHeader>
           <CardContent>
             <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href="/teacher/timetable">Open Timetable</Link>
+              <TenantLink href="/teacher/timetable">Open Timetable</TenantLink>
             </Button>
           </CardContent>
         </Card>
@@ -259,7 +259,7 @@ export function AttendanceWorkspace({
           </CardHeader>
           <CardContent>
             <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href="/teacher/exams">Marks & Result Cards</Link>
+              <TenantLink href="/teacher/exams">Marks & Result Cards</TenantLink>
             </Button>
           </CardContent>
         </Card>

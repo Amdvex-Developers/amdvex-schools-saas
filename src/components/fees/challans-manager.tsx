@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   Banknote,
   CalendarPlus,
@@ -439,10 +439,10 @@ export function ChallansManager({
 
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/communications">Fee Alerts Queue</Link>
+              <TenantLink href="/admin/communications">Fee Alerts Queue</TenantLink>
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link href="/accountant">Counter Cash POS</Link>
+              <TenantLink href="/accountant">Counter Cash POS</TenantLink>
             </Button>
 
             <Dialog
@@ -589,10 +589,10 @@ export function ChallansManager({
                         </Button>
                         {v.status !== "cancelled" && v.remainingDuePkr > 0 ? (
                           <Button asChild size="sm" variant="secondary">
-                            <Link href={`/accountant?scan=${encodeURIComponent(v.challan_no)}`}>
+                            <TenantLink href={`/accountant?scan=${encodeURIComponent(v.challan_no)}`}>
                               <Banknote className="h-3.5 w-3.5" />
                               POS
-                            </Link>
+                            </TenantLink>
                           </Button>
                         ) : null}
                         {v.status !== "cancelled" ? (

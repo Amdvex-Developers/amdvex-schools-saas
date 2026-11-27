@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import { Building2, ImagePlus, MessageSquareCode, Palette, Save } from "lucide-react";
 import { SchoolActionFeedback } from "@/components/school-admin/action-feedback";
 import { Badge } from "@/components/ui/badge";
@@ -357,9 +357,9 @@ export function CampusSettingsForm({
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline" size="sm" className="w-full">
-              <Link href="/admin/communications">
+              <TenantLink href="/admin/communications">
                 Configure Automated WhatsApp
-              </Link>
+              </TenantLink>
             </Button>
           </CardContent>
         </Card>

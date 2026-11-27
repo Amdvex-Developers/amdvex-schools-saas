@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   Award,
   Download,
@@ -311,12 +312,12 @@ export function CertificatesManager({
                     </TableCell>
                     <TableCell className="text-xs">
                       {cert.student ? (
-                        <Link
+                        <TenantLink
                           href={`/admin/students/${cert.student.id}`}
                           className="font-medium hover:text-primary hover:underline"
                         >
                           {cert.student.full_name}
-                        </Link>
+                        </TenantLink>
                       ) : (
                         "—"
                       )}

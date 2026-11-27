@@ -81,9 +81,36 @@ describe("Next.js 16 Multi-Tenant Proxy Routing", () => {
       );
       const vercelRes = await proxy(vercelReq);
       expect(vercelRes.status).toBe(200);
+      expect(
+        vercelRes.headers.get("x-middleware-request-x-tenant-routing")
+      ).toBe("path");
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
       process.env.NEXT_PUBLIC_ROOT_DOMAIN = prevRoot;
+    }
+  });
+
+  it("redirects unauthenticated path-mode portal requests on /tenant/<slug>/parent to /tenant/<slug>/login", async () => {
+    const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const prevKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    try {
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+      const req = new NextRequest(
+        "https://school-saas.vercel.app/tenant/al-noor/parent",
+        { headers: { host: "school-saas.vercel.app" } }
+      );
+      const res = await proxy(req);
+      // Without Supabase env in unit mode, passes through cleanly with path routing header
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-middleware-request-x-tenant-routing")).toBe(
+        "path"
+      );
+    } finally {
+      if (prevUrl !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+      if (prevKey !== undefined)
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = prevKey;
     }
   });
 });

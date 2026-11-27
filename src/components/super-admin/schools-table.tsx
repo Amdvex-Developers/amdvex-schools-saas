@@ -20,7 +20,10 @@ import {
 } from "@/components/super-admin/school-dialogs";
 import { formatPKR, SHIFT_LABELS } from "@/lib/pk-format";
 import type { SchoolWithPlan } from "@/lib/super-admin/schemas";
-import { buildTenantUrl } from "@/lib/tenant/host";
+import {
+  buildTenantPortalEntryUrl,
+  formatTenantDisplayHost,
+} from "@/lib/tenant/host";
 import { evaluateSubscriptionStatus } from "@/lib/tenant/subscription";
 import type { SubscriptionPlan } from "@/types/database";
 
@@ -28,13 +31,17 @@ export function SchoolsManagementTable({
   schools,
   plans,
   rootDomain,
+  activeHost,
   protocol,
+  useSubdomains = false,
   referenceNowIso,
 }: {
   schools: SchoolWithPlan[];
   plans: SubscriptionPlan[];
   rootDomain: string;
+  activeHost?: string;
   protocol: "http" | "https";
+  useSubdomains?: boolean;
   referenceNowIso: string;
 }) {
   const [search, setSearch] = useState("");
@@ -107,12 +114,19 @@ export function SchoolsManagementTable({
                   school.max_students_override ??
                   school.plan?.max_students ??
                   0;
-                const portalUrl = buildTenantUrl(
-                  school.slug,
-                  "/login",
-                  rootDomain,
-                  protocol
-                );
+                const portalUrl = buildTenantPortalEntryUrl({
+                  slug: school.slug,
+                  path: "/login",
+                  activeHost,
+                  configuredRootDomain: rootDomain,
+                  protocol,
+                });
+                const displayHost = formatTenantDisplayHost({
+                  slug: school.slug,
+                  activeHost,
+                  configuredRootDomain: rootDomain,
+                  useSubdomains,
+                });
 
                 return (
                   <TableRow key={school.id}>
@@ -134,7 +148,7 @@ export function SchoolsManagementTable({
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
                           >
-                            {school.slug}.{rootDomain}
+                            {displayHost}
                             <ExternalLink className="h-3 w-3" />
                           </a>
                           <span>•</span>

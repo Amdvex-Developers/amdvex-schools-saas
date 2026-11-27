@@ -4,6 +4,8 @@ import { redirect, notFound } from "next/navigation";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getTenantBySlug } from "@/lib/tenant/context";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 import {
   evaluateSubscriptionStatus,
   getRoleHomePath,
@@ -114,12 +116,17 @@ export async function requireTenantSession(
     notFound();
   }
 
+  const basePath = await getTenantBasePath(slug);
+
   const user = await getSessionUser();
   if (!user) {
-    const nextQuery = options.nextPath
-      ? `?next=${encodeURIComponent(options.nextPath)}`
+    const resolvedNext = options.nextPath
+      ? toTenantHref(options.nextPath, basePath)
       : "";
-    redirect(`/login${nextQuery}`);
+    const nextQuery = resolvedNext
+      ? `?next=${encodeURIComponent(resolvedNext)}`
+      : "";
+    redirect(`${toTenantHref("/login", basePath)}${nextQuery}`);
   }
 
   const [profile, membership] = await Promise.all([
@@ -128,12 +135,12 @@ export async function requireTenantSession(
   ]);
 
   if (!profile || !membership) {
-    redirect("/unauthorized");
+    redirect(toTenantHref("/unauthorized", basePath));
   }
 
   const subscription = evaluateSubscriptionStatus(tenant);
   if (subscription.isLocked && !options.allowWhenLocked) {
-    redirect("/subscription-locked");
+    redirect(toTenantHref("/subscription-locked", basePath));
   }
 
   if (
@@ -141,7 +148,7 @@ export async function requireTenantSession(
     options.allowedRoles.length > 0 &&
     !options.allowedRoles.includes(membership.role)
   ) {
-    redirect(getRoleHomePath(membership.role));
+    redirect(toTenantHref(getRoleHomePath(membership.role), basePath));
   }
 
   return {

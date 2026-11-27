@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   Banknote,
   Barcode,
@@ -438,10 +438,10 @@ export function CounterPosManager({
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href="/accountant/challans">All Challans</Link>
+              <TenantLink href="/accountant/challans">All Challans</TenantLink>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/accountant/structures">Fee Setup</Link>
+              <TenantLink href="/accountant/structures">Fee Setup</TenantLink>
             </Button>
           </CardContent>
         </Card>

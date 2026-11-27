@@ -32,8 +32,10 @@ export async function proxy(request: NextRequest) {
     h.set("x-root-domain", rootDomain);
     if (tenantSlug) {
       h.set("x-tenant-slug", tenantSlug);
+      h.set("x-tenant-routing", "subdomain");
     } else {
       h.delete("x-tenant-slug");
+      h.set("x-tenant-routing", "path");
     }
     return h;
   };
@@ -144,6 +146,22 @@ export async function proxy(request: NextRequest) {
       response,
       NextResponse.redirect(new URL("/", request.url))
     );
+  }
+
+  // Optimistic auth check for path-based school portal routes (`/tenant/<slug>/*`)
+  const pathTenantMatch = pathname.match(/^\/tenant\/([a-z0-9-]+)(\/.*)?$/i);
+  if (pathTenantMatch?.[1]) {
+    const pathSlug = pathTenantMatch[1].toLowerCase();
+    const subPath = pathTenantMatch[2] || "/";
+    const isProtectedPathTenantRoute = TENANT_PROTECTED_PREFIXES.some(
+      (prefix) => subPath === prefix || subPath.startsWith(`${prefix}/`)
+    );
+
+    if (hasSupabaseEnv() && isProtectedPathTenantRoute && !isAuthenticated) {
+      const loginUrl = new URL(`/tenant/${pathSlug}/login`, request.url);
+      loginUrl.searchParams.set("next", `${pathname}${search}`);
+      return copyCookies(response, NextResponse.redirect(loginUrl));
+    }
   }
 
   // Optimistic auth check for Super Admin Portal

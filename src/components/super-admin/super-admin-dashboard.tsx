@@ -19,11 +19,15 @@ import type { SuperAdminOverviewData } from "@/lib/super-admin/queries";
 export function SuperAdminDashboard({
   data,
   rootDomain,
+  activeHost,
   protocol,
+  useSubdomains = false,
 }: {
   data: SuperAdminOverviewData;
   rootDomain: string;
+  activeHost?: string;
   protocol: "http" | "https";
+  useSubdomains?: boolean;
 }) {
   return (
     <div className="space-y-6">
@@ -81,7 +85,9 @@ export function SuperAdminDashboard({
             schools={data.schools}
             plans={data.plans}
             rootDomain={rootDomain}
+            activeHost={activeHost}
             protocol={protocol}
+            useSubdomains={useSubdomains}
             referenceNowIso={data.referenceNowIso}
           />
         </TabsContent>

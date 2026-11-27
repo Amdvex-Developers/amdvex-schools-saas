@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/card";
 import { signOutAction } from "@/lib/auth/actions";
 import { requireTenantSession } from "@/lib/auth/dal";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 
 async function SubscriptionLockedContent({
   params,
@@ -21,7 +23,11 @@ async function SubscriptionLockedContent({
 }) {
   await connection();
   const { slug } = await params;
-  const ctx = await requireTenantSession(slug, { allowWhenLocked: true });
+  const [ctx, basePath] = await Promise.all([
+    requireTenantSession(slug, { allowWhenLocked: true }),
+    getTenantBasePath(slug),
+  ]);
+  const loginHref = toTenantHref("/login", basePath);
 
   return (
     <Card className="max-w-lg w-full border-amber-300 shadow-sm">
@@ -70,7 +76,7 @@ async function SubscriptionLockedContent({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <form action={signOutAction.bind(null, "/login")}>
+          <form action={signOutAction.bind(null, loginHref)}>
             <Button type="submit" variant="outline">
               <LogOut className="h-4 w-4" />
               Sign Out
@@ -78,7 +84,7 @@ async function SubscriptionLockedContent({
           </form>
           {!ctx.subscription.isLocked ? (
             <Button asChild>
-              <Link href="/dashboard">Return to Workspace</Link>
+              <Link href={toTenantHref("/dashboard", basePath)}>Return to Workspace</Link>
             </Button>
           ) : null}
         </div>

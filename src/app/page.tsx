@@ -236,11 +236,11 @@ export default function LandingPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <MessageSquare className="h-4 w-4 text-primary" />
-                    Sign In to Your School Subdomain
+                    Open Your School Portal
                   </CardTitle>
                   <CardDescription>
-                    Principals, accountants, teachers, and parents sign in directly on
-                    their campus subdomain.
+                    Principals, accountants, teachers, and parents sign in
+                    directly on their campus portal.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">

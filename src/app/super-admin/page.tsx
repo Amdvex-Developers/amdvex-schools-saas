@@ -3,14 +3,16 @@ import { connection } from "next/server";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { SuperAdminDashboard } from "@/components/super-admin/super-admin-dashboard";
 import { requireSuperAdmin } from "@/lib/auth/dal";
-import { getAppDomainConfig } from "@/lib/env";
 import { getSuperAdminOverviewData } from "@/lib/super-admin/queries";
+import { getRequestOriginInfo } from "@/lib/tenant/server-routing";
 
 async function SuperAdminWorkspace() {
   await connection();
   const ctx = await requireSuperAdmin("/super-admin");
-  const overview = await getSuperAdminOverviewData();
-  const { rootDomain, protocol } = getAppDomainConfig();
+  const [overview, origin] = await Promise.all([
+    getSuperAdminOverviewData(),
+    getRequestOriginInfo(),
+  ]);
 
   return (
     <PortalShell
@@ -23,8 +25,10 @@ async function SuperAdminWorkspace() {
     >
       <SuperAdminDashboard
         data={overview}
-        rootDomain={rootDomain}
-        protocol={protocol}
+        rootDomain={origin.configuredRootDomain}
+        activeHost={origin.activeHost}
+        protocol={origin.protocol}
+        useSubdomains={origin.useSubdomains}
       />
     </PortalShell>
   );

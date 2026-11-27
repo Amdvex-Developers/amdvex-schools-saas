@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   ArrowLeft,
   Download,
@@ -491,10 +492,10 @@ export function StudentProfileView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/admin/students">
+            <TenantLink href="/admin/students">
               <ArrowLeft className="h-4 w-4" />
               All Students
-            </Link>
+            </TenantLink>
           </Button>
           <Badge variant="outline" className="font-mono">
             {student.admission_no}
@@ -659,7 +660,7 @@ export function StudentProfileView({
               ) : (
                 <div className="space-y-1.5">
                   {siblings.map((sib) => (
-                    <Link
+                    <TenantLink
                       key={sib.id}
                       href={`/admin/students/${sib.id}`}
                       className="flex items-center justify-between rounded-lg border border-border px-2.5 py-1.5 text-xs hover:border-primary"
@@ -670,7 +671,7 @@ export function StudentProfileView({
                       <span className="text-muted-foreground">
                         {sib.classRow?.name ?? "Class"}
                       </span>
-                    </Link>
+                    </TenantLink>
                   ))}
                 </div>
               )}

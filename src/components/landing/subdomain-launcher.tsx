@@ -1,14 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { ArrowUpRight, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { buildTenantUrl, isValidTenantSlug } from "@/lib/tenant/host";
+import {
+  buildTenantPortalEntryUrl,
+  isValidTenantSlug,
+  supportsWildcardSubdomains,
+} from "@/lib/tenant/host";
 
 interface SubdomainLauncherProps {
   rootDomain: string;
   protocol: "http" | "https";
+}
+
+const emptySubscribe = () => () => {};
+
+function getClientOriginSnapshot(): string {
+  return `${window.location.protocol === "https:" ? "https" : "http"}|${window.location.host}`;
 }
 
 export function SubdomainLauncher({
@@ -17,6 +27,18 @@ export function SubdomainLauncher({
 }: SubdomainLauncherProps) {
   const [slug, setSlug] = useState("al-noor-academy");
   const [error, setError] = useState<string | null>(null);
+  const originSnapshot = useSyncExternalStore(
+    emptySubscribe,
+    getClientOriginSnapshot,
+    () => ""
+  );
+
+  const [snapshotProto, snapshotHost] = originSnapshot
+    ? (originSnapshot.split("|") as ["http" | "https", string])
+    : [protocol, rootDomain];
+  const activeHost = snapshotHost || rootDomain;
+  const activeProtocol = snapshotProto || protocol;
+  const usesSubdomains = supportsWildcardSubdomains(activeHost, rootDomain);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -28,13 +50,24 @@ export function SubdomainLauncher({
       return;
     }
     setError(null);
-    window.location.href = buildTenantUrl(normalized, "/login", rootDomain, protocol);
+    window.location.href = buildTenantPortalEntryUrl({
+      slug: normalized,
+      path: "/login",
+      activeHost,
+      configuredRootDomain: rootDomain,
+      protocol: activeProtocol,
+    });
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="flex flex-1 items-center gap-2">
+          {!usesSubdomains ? (
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              /tenant/
+            </span>
+          ) : null}
           <div className="relative flex-1">
             <Globe className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
             <Input
@@ -45,9 +78,11 @@ export function SubdomainLauncher({
               className="pl-9 font-mono text-sm"
             />
           </div>
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">
-            .{rootDomain}
-          </span>
+          {usesSubdomains ? (
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+              .{rootDomain}
+            </span>
+          ) : null}
         </div>
         <Button type="submit" variant="outline" className="shrink-0">
           Open School Portal

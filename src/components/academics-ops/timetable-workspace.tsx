@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import { ArrowLeft, Clock, Plus, Trash2 } from "lucide-react";
 import { SchoolActionFeedback } from "@/components/school-admin/action-feedback";
 import { Badge } from "@/components/ui/badge";
@@ -315,10 +315,10 @@ export function TimetableWorkspace({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button asChild variant="outline" size="sm">
-          <Link href="/teacher">
+          <TenantLink href="/teacher">
             <ArrowLeft className="h-4 w-4" />
             Attendance Hub
-          </Link>
+          </TenantLink>
         </Button>
 
         {role === "school_admin" ? (

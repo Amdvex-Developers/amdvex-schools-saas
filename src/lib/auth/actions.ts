@@ -5,6 +5,8 @@ import * as z from "zod";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getTenantBySlug } from "@/lib/tenant/context";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 import {
   evaluateSubscriptionStatus,
   getRoleHomePath,
@@ -140,22 +142,26 @@ export async function signInTenantAction(
     };
   }
 
+  const basePath = await getTenantBasePath(tenantSlug);
+
   // Enforce subscription status immediately upon school login
   const subscription = evaluateSubscriptionStatus(tenant);
   if (subscription.isLocked) {
-    redirect("/subscription-locked");
+    redirect(toTenantHref("/subscription-locked", basePath));
   }
 
   const nextPathRaw = String(formData.get("next") || "");
+  const loginPath = toTenantHref("/login", basePath);
   if (
     nextPathRaw.startsWith("/") &&
     !nextPathRaw.startsWith("//") &&
-    nextPathRaw !== "/login"
+    nextPathRaw !== "/login" &&
+    nextPathRaw !== loginPath
   ) {
-    redirect(nextPathRaw);
+    redirect(toTenantHref(nextPathRaw, basePath));
   }
 
-  redirect(getRoleHomePath(membership.role as SchoolRole));
+  redirect(toTenantHref(getRoleHomePath(membership.role as SchoolRole), basePath));
 }
 
 export async function signOutAction(redirectTo = "/login") {

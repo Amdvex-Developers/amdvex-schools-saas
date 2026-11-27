@@ -13,8 +13,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { signInTenantAction } from "@/lib/auth/actions";
-import { getAppDomainConfig, hasSupabaseEnv } from "@/lib/env";
+import { hasSupabaseEnv } from "@/lib/env";
 import { getPublicTenantBranding } from "@/lib/tenant/context";
+import { formatTenantDisplayHost, toTenantHref } from "@/lib/tenant/host";
+import {
+  getRequestOriginInfo,
+  getTenantBasePath,
+} from "@/lib/tenant/server-routing";
 
 async function TenantLoginContent({
   params,
@@ -24,8 +29,20 @@ async function TenantLoginContent({
   searchParams: Promise<{ next?: string }>;
 }) {
   await connection();
-  const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const { rootDomain } = getAppDomainConfig();
+  const [{ slug }, query, origin, basePath] = await Promise.all([
+    params,
+    searchParams,
+    getRequestOriginInfo(),
+    getTenantBasePath(
+      (await params).slug
+    ),
+  ]);
+  const displayHost = formatTenantDisplayHost({
+    slug,
+    activeHost: origin.activeHost,
+    configuredRootDomain: origin.configuredRootDomain,
+    useSubdomains: origin.useSubdomains,
+  });
   const nextPath =
     query.next && query.next.startsWith("/") ? query.next : undefined;
 
@@ -54,7 +71,7 @@ async function TenantLoginContent({
           </div>
           <div className="flex justify-center">
             <Badge variant="outline" className="font-mono text-[11px]">
-              {slug}.{rootDomain}
+              {displayHost}
             </Badge>
           </div>
           <CardTitle className="text-xl">{schoolName}</CardTitle>
@@ -84,7 +101,7 @@ async function TenantLoginContent({
       </Card>
 
       <p className="text-center text-xs text-muted-foreground">
-        <Link href="/" className="hover:underline">
+        <Link href={toTenantHref("/", basePath)} className="hover:underline">
           ← Back to {schoolName}
         </Link>
       </p>

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import * as z from "zod";
 import { requireSuperAdmin } from "@/lib/auth/dal";
-import { getAppDomainConfig, hasServiceRoleEnv } from "@/lib/env";
+import { hasServiceRoleEnv } from "@/lib/env";
 import { normalizePkPhone } from "@/lib/pk-format";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { provisionSchoolAndPrincipal } from "@/lib/super-admin/provisioning";
@@ -16,7 +16,8 @@ import {
   SuperAdminCreateSchoolSchema,
   UpdateSchoolSchema,
 } from "@/lib/super-admin/schemas";
-import { buildTenantUrl } from "@/lib/tenant/host";
+import { buildTenantPortalEntryUrl } from "@/lib/tenant/host";
+import { getRequestOriginInfo } from "@/lib/tenant/server-routing";
 import type {
   BillingCycle,
   SubscriptionPlan,
@@ -152,7 +153,7 @@ export async function publicOnboardSchoolAction(
     return { error: res.error || "Unable to onboard school." };
   }
 
-  const { rootDomain, protocol } = getAppDomainConfig();
+  const origin = await getRequestOriginInfo();
   revalidatePath("/super-admin");
 
   return {
@@ -161,8 +162,20 @@ export async function publicOnboardSchoolAction(
     provisioned: {
       slug: res.data.tenant.slug,
       schoolName: res.data.tenant.name,
-      portalUrl: buildTenantUrl(res.data.tenant.slug, "/", rootDomain, protocol),
-      loginUrl: buildTenantUrl(res.data.tenant.slug, "/login", rootDomain, protocol),
+      portalUrl: buildTenantPortalEntryUrl({
+        slug: res.data.tenant.slug,
+        path: "/",
+        activeHost: origin.activeHost,
+        configuredRootDomain: origin.configuredRootDomain,
+        protocol: origin.protocol,
+      }),
+      loginUrl: buildTenantPortalEntryUrl({
+        slug: res.data.tenant.slug,
+        path: "/login",
+        activeHost: origin.activeHost,
+        configuredRootDomain: origin.configuredRootDomain,
+        protocol: origin.protocol,
+      }),
       principalEmail: res.data.principalEmail,
       planName: res.data.plan.name,
       trialEndsAt: res.data.tenant.subscription_ends_at,

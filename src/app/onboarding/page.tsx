@@ -4,8 +4,9 @@ import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
 import { SchoolOnboardingForm } from "@/components/onboarding/school-onboarding-form";
 import { Button } from "@/components/ui/button";
-import { getAppDomainConfig, hasServiceRoleEnv } from "@/lib/env";
+import { hasServiceRoleEnv } from "@/lib/env";
 import { getPublicSubscriptionPlans } from "@/lib/tenant/context";
+import { getRequestOriginInfo } from "@/lib/tenant/server-routing";
 
 async function OnboardingContent({
   searchParams,
@@ -13,11 +14,11 @@ async function OnboardingContent({
   searchParams: Promise<{ plan?: string }>;
 }) {
   await connection();
-  const [{ plan: selectedPlanCode }, plans] = await Promise.all([
+  const [{ plan: selectedPlanCode }, plans, origin] = await Promise.all([
     searchParams,
     getPublicSubscriptionPlans(),
+    getRequestOriginInfo(),
   ]);
-  const { rootDomain, protocol } = getAppDomainConfig();
   const initialPlan =
     plans.find((p) => p.code === selectedPlanCode) ?? plans[1] ?? plans[0];
 
@@ -38,8 +39,10 @@ async function OnboardingContent({
       <SchoolOnboardingForm
         plans={plans}
         initialPlanId={initialPlan?.id ?? ""}
-        rootDomain={rootDomain}
-        protocol={protocol}
+        rootDomain={origin.configuredRootDomain}
+        activeHost={origin.activeHost}
+        protocol={origin.protocol}
+        useSubdomains={origin.useSubdomains}
         serviceRoleConfigured={hasServiceRoleEnv()}
       />
     </div>

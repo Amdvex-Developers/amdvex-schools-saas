@@ -26,6 +26,8 @@ import {
 import { requireTenantSession } from "@/lib/auth/dal";
 import { formatPKR, SHIFT_LABELS } from "@/lib/pk-format";
 import { getSchoolAdminDashboardData } from "@/lib/school-admin/queries";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 import { ROLE_DISPLAY_NAMES } from "@/lib/tenant/subscription";
 
 async function SchoolAdminContent({
@@ -35,10 +37,14 @@ async function SchoolAdminContent({
 }) {
   await connection();
   const { slug } = await params;
-  const ctx = await requireTenantSession(slug, {
-    allowedRoles: ["school_admin"],
-    nextPath: "/admin",
-  });
+  const [ctx, basePath] = await Promise.all([
+    requireTenantSession(slug, {
+      allowedRoles: ["school_admin"],
+      nextPath: "/admin",
+    }),
+    getTenantBasePath(slug),
+  ]);
+  const href = (subPath: string) => toTenantHref(subPath, basePath);
 
   const data = await getSchoolAdminDashboardData(ctx);
   const completedSteps = data.setupChecklist.filter((s) => s.completed).length;
@@ -186,7 +192,7 @@ async function SchoolAdminContent({
                   </div>
                 </div>
                 <Button asChild size="sm" variant="outline" className="shrink-0">
-                  <Link href={item.href}>
+                  <Link href={href(item.href)}>
                     {item.actionLabel}
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
@@ -223,7 +229,7 @@ async function SchoolAdminContent({
               </div>
             ))}
             <Button asChild className="w-full" variant="secondary" size="sm">
-              <Link href="/admin/staff">
+              <Link href={href("/admin/staff")}>
                 <UserCog className="h-4 w-4" />
                 Manage Staff & Create Accounts
               </Link>
@@ -247,7 +253,7 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent>
             <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href="/admin/settings">Open Campus Settings</Link>
+              <Link href={href("/admin/settings")}>Open Campus Settings</Link>
             </Button>
           </CardContent>
         </Card>
@@ -267,16 +273,16 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/admissions">Admissions</Link>
+              <Link href={href("/admin/admissions")}>Admissions</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/students">Students</Link>
+              <Link href={href("/admin/students")}>Students</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/students/promote">Promote</Link>
+              <Link href={href("/admin/students/promote")}>Promote</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/certificates">Certificates</Link>
+              <Link href={href("/admin/certificates")}>Certificates</Link>
             </Button>
           </CardContent>
         </Card>
@@ -294,13 +300,13 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent className="grid grid-cols-3 gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href="/accountant">POS</Link>
+              <Link href={href("/accountant")}>POS</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/accountant/challans">Challans</Link>
+              <Link href={href("/accountant/challans")}>Challans</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/accountant/structures">Setup</Link>
+              <Link href={href("/accountant/structures")}>Setup</Link>
             </Button>
           </CardContent>
         </Card>
@@ -318,13 +324,13 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent className="grid grid-cols-3 gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href="/teacher">Attendance</Link>
+              <Link href={href("/teacher")}>Attendance</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/teacher/timetable">Timetable</Link>
+              <Link href={href("/teacher/timetable")}>Timetable</Link>
             </Button>
             <Button asChild size="sm" variant="outline">
-              <Link href="/teacher/exams">Exams</Link>
+              <Link href={href("/teacher/exams")}>Exams</Link>
             </Button>
           </CardContent>
         </Card>
@@ -342,7 +348,7 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent>
             <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href="/admin/communications">Open Communications Hub</Link>
+              <Link href={href("/admin/communications")}>Open Communications Hub</Link>
             </Button>
           </CardContent>
         </Card>
@@ -360,7 +366,7 @@ async function SchoolAdminContent({
           </CardHeader>
           <CardContent>
             <Button asChild size="sm" variant="outline" className="w-full">
-              <Link href="/admin/reports">Open Reports &amp; Audit Trail</Link>
+              <Link href={href("/admin/reports")}>Open Reports &amp; Audit Trail</Link>
             </Button>
           </CardContent>
         </Card>

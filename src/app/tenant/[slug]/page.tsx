@@ -24,11 +24,16 @@ import {
   getSessionUser,
   getTenantMembershipForUser,
 } from "@/lib/auth/dal";
-import { getAppDomainConfig, hasSupabaseEnv } from "@/lib/env";
+import { hasSupabaseEnv } from "@/lib/env";
 import {
   getPublicTenantBranding,
   getTenantBySlug,
 } from "@/lib/tenant/context";
+import { formatTenantDisplayHost, toTenantHref } from "@/lib/tenant/host";
+import {
+  getRequestOriginInfo,
+  getTenantBasePath,
+} from "@/lib/tenant/server-routing";
 import {
   evaluateSubscriptionStatus,
   getRoleHomePath,
@@ -41,7 +46,16 @@ async function TenantHomeContent({
 }) {
   await connection();
   const { slug } = await params;
-  const { rootDomain } = getAppDomainConfig();
+  const [origin, basePath] = await Promise.all([
+    getRequestOriginInfo(),
+    getTenantBasePath(slug),
+  ]);
+  const displayHost = formatTenantDisplayHost({
+    slug,
+    activeHost: origin.activeHost,
+    configuredRootDomain: origin.configuredRootDomain,
+    useSubdomains: origin.useSubdomains,
+  });
 
   if (!hasSupabaseEnv()) {
     return (
@@ -49,14 +63,14 @@ async function TenantHomeContent({
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
-              <Badge variant="outline">Subdomain Active: {slug}.{rootDomain}</Badge>
+              <Badge variant="outline">Portal Active: {displayHost}</Badge>
               <Badge variant="warning">Database Pending</Badge>
             </div>
             <CardTitle className="text-2xl pt-2">
-              School Subdomain Routing Active
+              School Portal Routing Active
             </CardTitle>
             <CardDescription>
-              Next.js Proxy successfully routed <code>{slug}.{rootDomain}</code> to
+              Next.js Proxy successfully routed <code>{displayHost}</code> to
               its isolated tenant workspace.
             </CardDescription>
           </CardHeader>
@@ -67,7 +81,7 @@ async function TenantHomeContent({
             </p>
             <div className="flex flex-wrap gap-2">
               <Button asChild>
-                <Link href="/login">
+                <Link href={toTenantHref("/login", basePath)}>
                   Preview School Login
                   <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -95,9 +109,9 @@ async function TenantHomeContent({
     if (membership) {
       const sub = evaluateSubscriptionStatus(tenant);
       if (sub.isLocked) {
-        redirect("/subscription-locked");
+        redirect(toTenantHref("/subscription-locked", basePath));
       }
-      redirect(getRoleHomePath(membership.role));
+      redirect(toTenantHref(getRoleHomePath(membership.role), basePath));
     }
   }
 
@@ -116,7 +130,7 @@ async function TenantHomeContent({
         <CardHeader className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge variant="outline" className="font-mono text-xs">
-              {branding.slug}.{rootDomain}
+              {displayHost}
             </Badge>
             <Badge variant={subscription.isLocked ? "destructive" : "success"}>
               {subscription.isLocked ? "Subscription Locked" : "Campus Portal Online"}
@@ -177,7 +191,7 @@ async function TenantHomeContent({
               size="lg"
               style={{ backgroundColor: branding.primary_color }}
             >
-              <Link href="/login">
+              <Link href={toTenantHref("/login", basePath)}>
                 Sign In to Campus Portal
                 <ArrowRight className="h-4 w-4" />
               </Link>

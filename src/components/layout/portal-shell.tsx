@@ -26,6 +26,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { signOutAction } from "@/lib/auth/actions";
 import { normalizePortalPath } from "@/lib/school-admin/schemas";
+import {
+  getTenantBasePathFromPathname,
+  toTenantHref,
+} from "@/lib/tenant/host";
 import { ROLE_DISPLAY_NAMES } from "@/lib/tenant/subscription";
 import { cn } from "@/lib/utils";
 import type { AppRole } from "@/types/database";
@@ -155,6 +159,7 @@ export function PortalShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const rawPathname = usePathname();
   const activePath = normalizePortalPath(rawPathname);
+  const basePath = getTenantBasePathFromPathname(rawPathname);
   const navItems = getNavItemsForRole(role);
 
   useLayoutEffect(() => {
@@ -207,10 +212,12 @@ export function PortalShell({
         <nav className="space-y-1">
           {navItems.map((item) => {
             const active = isNavActive(item.href);
+            const targetHref =
+              role === "super_admin" ? item.href : toTenantHref(item.href, basePath);
             return (
               <Link
                 key={item.label}
-                href={item.href}
+                href={targetHref}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
                   "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",

@@ -35,6 +35,9 @@ import {
 } from "@/lib/super-admin/actions";
 import { slugifySchoolName } from "@/lib/super-admin/schemas";
 import { usePreservedAction } from "@/lib/use-preserved-action";
+import {
+  formatTenantDisplayHost,
+} from "@/lib/tenant/host";
 import type { SubscriptionPlan } from "@/types/database";
 
 const INITIAL_STATE: ActionResultState = {};
@@ -49,13 +52,17 @@ export function SchoolOnboardingForm({
   plans,
   initialPlanId,
   rootDomain,
+  activeHost,
   protocol,
+  useSubdomains = false,
   serviceRoleConfigured,
 }: {
   plans: SubscriptionPlan[];
   initialPlanId: string;
   rootDomain: string;
+  activeHost?: string;
   protocol: "http" | "https";
+  useSubdomains?: boolean;
   serviceRoleConfigured: boolean;
 }) {
   const [selectedPlanId, setSelectedPlanId] = useState(initialPlanId);
@@ -131,9 +138,14 @@ export function SchoolOnboardingForm({
         <CardContent className="space-y-5">
           <div className="rounded-xl border border-border bg-secondary/40 p-4 space-y-2 text-sm">
             <div className="flex flex-wrap justify-between gap-2 border-b border-border pb-2">
-              <span className="text-muted-foreground">Campus Subdomain</span>
+              <span className="text-muted-foreground">Campus Portal URL</span>
               <span className="font-mono font-semibold text-primary">
-                {info.slug}.{rootDomain}
+                {formatTenantDisplayHost({
+                  slug: info.slug,
+                  activeHost,
+                  configuredRootDomain: rootDomain,
+                  useSubdomains,
+                })}
               </span>
             </div>
             <div className="flex flex-wrap justify-between gap-2 border-b border-border pb-2">
@@ -299,8 +311,13 @@ export function SchoolOnboardingForm({
                   </div>
 
                   <div className="space-y-1.5 sm:col-span-2">
-                    <Label htmlFor="ob-slug">School Subdomain Address</Label>
+                    <Label htmlFor="ob-slug">School Portal Slug</Label>
                     <div className="flex items-center gap-2">
+                      {!useSubdomains ? (
+                        <span className="text-xs font-mono text-muted-foreground shrink-0">
+                          /tenant/
+                        </span>
+                      ) : null}
                       <div className="relative flex-1">
                         <Globe className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                         <Input
@@ -316,9 +333,11 @@ export function SchoolOnboardingForm({
                           required
                         />
                       </div>
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        .{rootDomain}
-                      </span>
+                      {useSubdomains ? (
+                        <span className="text-xs text-muted-foreground shrink-0">
+                          .{rootDomain}
+                        </span>
+                      ) : null}
                     </div>
                     {effectiveSlugStatus.checking ? (
                       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -327,7 +346,13 @@ export function SchoolOnboardingForm({
                       </p>
                     ) : effectiveSlugStatus.available === true ? (
                       <p className="text-xs text-emerald-700 font-medium">
-                        Available: {protocol}://{slug}.{rootDomain}
+                        Available: {protocol}://
+                        {formatTenantDisplayHost({
+                          slug,
+                          activeHost,
+                          configuredRootDomain: rootDomain,
+                          useSubdomains,
+                        })}
                       </p>
                     ) : effectiveSlugStatus.available === false ? (
                       <p className="text-xs text-destructive">

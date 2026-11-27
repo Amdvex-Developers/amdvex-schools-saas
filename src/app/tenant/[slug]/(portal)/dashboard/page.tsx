@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { requireTenantSession } from "@/lib/auth/dal";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 import { getRoleHomePath } from "@/lib/tenant/subscription";
 
 async function DashboardRedirectContent({
@@ -11,8 +13,11 @@ async function DashboardRedirectContent({
 }) {
   await connection();
   const { slug } = await params;
-  const ctx = await requireTenantSession(slug, { nextPath: "/dashboard" });
-  redirect(getRoleHomePath(ctx.membership.role));
+  const [ctx, basePath] = await Promise.all([
+    requireTenantSession(slug, { nextPath: "/dashboard" }),
+    getTenantBasePath(slug),
+  ]);
+  redirect(toTenantHref(getRoleHomePath(ctx.membership.role), basePath));
   return null;
 }
 

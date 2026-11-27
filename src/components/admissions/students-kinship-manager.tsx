@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   ArrowRight,
   ArrowUpCircle,
@@ -417,10 +417,10 @@ export function StudentsKinshipManager({
 
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link href="/admin/students/promote">
+            <TenantLink href="/admin/students/promote">
               <ArrowUpCircle className="h-4 w-4" />
               Bulk Promote Class
-            </Link>
+            </TenantLink>
           </Button>
 
           <Dialog
@@ -525,9 +525,9 @@ export function StudentsKinshipManager({
               {filteredStudents.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
                   No students match these filters. Admit your first student from{" "}
-                  <Link href="/admin/admissions" className="underline">
+                  <TenantLink href="/admin/admissions" className="underline">
                     Walk-In Admissions
-                  </Link>{" "}
+                  </TenantLink>{" "}
                   or click <strong>Direct Admit Student</strong> above.
                 </div>
               ) : (
@@ -549,12 +549,12 @@ export function StudentsKinshipManager({
                           {st.admission_no}
                         </TableCell>
                         <TableCell>
-                          <Link
+                          <TenantLink
                             href={`/admin/students/${st.id}`}
                             className="font-medium text-foreground hover:text-primary hover:underline"
                           >
                             {st.full_name}
-                          </Link>
+                          </TenantLink>
                           <div className="text-xs text-muted-foreground">
                             DOB {st.date_of_birth}
                             {st.b_form_no ? ` • B-Form ${st.b_form_no}` : ""}
@@ -592,10 +592,10 @@ export function StudentsKinshipManager({
                         </TableCell>
                         <TableCell className="text-right">
                           <Button asChild size="sm" variant="outline">
-                            <Link href={`/admin/students/${st.id}`}>
+                            <TenantLink href={`/admin/students/${st.id}`}>
                               Profile
                               <ArrowRight className="h-3.5 w-3.5" />
-                            </Link>
+                            </TenantLink>
                           </Button>
                         </TableCell>
                       </TableRow>
@@ -653,7 +653,7 @@ export function StudentsKinshipManager({
                         <TableCell>
                           <div className="flex flex-wrap gap-1.5">
                             {fam.students.map((child) => (
-                              <Link
+                              <TenantLink
                                 key={child.id}
                                 href={`/admin/students/${child.id}`}
                                 className="inline-flex items-center gap-1 rounded-md border border-border bg-secondary/50 px-2 py-0.5 text-xs hover:border-primary"
@@ -664,7 +664,7 @@ export function StudentsKinshipManager({
                                 <span className="text-muted-foreground">
                                   ({classMap.get(child.class_id) ?? "Class"})
                                 </span>
-                              </Link>
+                              </TenantLink>
                             ))}
                           </div>
                         </TableCell>

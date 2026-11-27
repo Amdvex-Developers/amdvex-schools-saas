@@ -6,6 +6,8 @@ import { BulkPromotionManager } from "@/components/admissions/bulk-promotion-man
 import { Button } from "@/components/ui/button";
 import { getStudentsAndKinshipData } from "@/lib/admissions/queries";
 import { requireTenantSession } from "@/lib/auth/dal";
+import { toTenantHref } from "@/lib/tenant/host";
+import { getTenantBasePath } from "@/lib/tenant/server-routing";
 
 async function BulkPromotionContent({
   params,
@@ -14,10 +16,13 @@ async function BulkPromotionContent({
 }) {
   await connection();
   const { slug } = await params;
-  const ctx = await requireTenantSession(slug, {
-    allowedRoles: ["school_admin"],
-    nextPath: "/admin/students/promote",
-  });
+  const [ctx, basePath] = await Promise.all([
+    requireTenantSession(slug, {
+      allowedRoles: ["school_admin"],
+      nextPath: "/admin/students/promote",
+    }),
+    getTenantBasePath(slug),
+  ]);
 
   const data = await getStudentsAndKinshipData(ctx);
 
@@ -35,7 +40,7 @@ async function BulkPromotionContent({
         </div>
 
         <Button asChild variant="outline" size="sm">
-          <Link href="/admin/students">
+          <Link href={toTenantHref("/admin/students", basePath)}>
             <ArrowLeft className="h-4 w-4" />
             Back to Students
           </Link>

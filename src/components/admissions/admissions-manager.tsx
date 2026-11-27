@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import {
   ClipboardCheck,
   GraduationCap,
@@ -597,7 +597,7 @@ export function AdmissionsManager({
 
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/students">Students & Kinship</Link>
+              <TenantLink href="/admin/students">Students & Kinship</TenantLink>
             </Button>
 
             <Dialog
@@ -738,11 +738,11 @@ export function AdmissionsManager({
                         {inq.status === "converted" &&
                         inq.converted_student_id ? (
                           <Button asChild size="sm" variant="outline">
-                            <Link
+                            <TenantLink
                               href={`/admin/students/${inq.converted_student_id}`}
                             >
                               View Student
-                            </Link>
+                            </TenantLink>
                           </Button>
                         ) : (
                           <div className="flex justify-end gap-2">

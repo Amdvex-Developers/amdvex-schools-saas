@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { TenantLink } from "@/components/tenant/tenant-link";
 import { ArrowUpCircle, CheckSquare, GraduationCap } from "lucide-react";
 import { SchoolActionFeedback } from "@/components/school-admin/action-feedback";
 import { Badge } from "@/components/ui/badge";
@@ -393,12 +393,12 @@ export function BulkPromotionManager({
                         {st.admission_no}
                       </TableCell>
                       <TableCell>
-                        <Link
+                        <TenantLink
                           href={`/admin/students/${st.id}`}
                           className="font-medium hover:text-primary hover:underline"
                         >
                           {st.full_name}
-                        </Link>
+                        </TenantLink>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {st.family?.father_name ?? "—"} (

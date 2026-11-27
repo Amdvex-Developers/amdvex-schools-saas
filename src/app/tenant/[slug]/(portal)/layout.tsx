@@ -2,7 +2,11 @@ import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { requireTenantSession } from "@/lib/auth/dal";
-import { getAppDomainConfig } from "@/lib/env";
+import { formatTenantDisplayHost, toTenantHref } from "@/lib/tenant/host";
+import {
+  getRequestOriginInfo,
+  getTenantBasePath,
+} from "@/lib/tenant/server-routing";
 
 async function AuthorizedTenantShell({
   params,
@@ -13,18 +17,28 @@ async function AuthorizedTenantShell({
 }) {
   await connection();
   const { slug } = await params;
-  const ctx = await requireTenantSession(slug);
-  const { rootDomain } = getAppDomainConfig();
+  const [ctx, origin, basePath] = await Promise.all([
+    requireTenantSession(slug),
+    getRequestOriginInfo(),
+    getTenantBasePath(slug),
+  ]);
 
   const badgeLabel =
     ctx.subscription.reason === "trial"
       ? `Trial (${ctx.subscription.daysRemaining}d)`
       : `Active (${ctx.subscription.daysRemaining}d)`;
 
+  const displayHost = formatTenantDisplayHost({
+    slug: ctx.tenant.slug,
+    activeHost: origin.activeHost,
+    configuredRootDomain: origin.configuredRootDomain,
+    useSubdomains: origin.useSubdomains,
+  });
+
   return (
     <PortalShell
       workspaceName={ctx.tenant.name}
-      workspaceSublabel={`${ctx.tenant.slug}.${rootDomain}`}
+      workspaceSublabel={displayHost}
       accentColor={ctx.tenant.primary_color}
       userName={ctx.profile.full_name}
       userEmail={ctx.email}
@@ -33,7 +47,7 @@ async function AuthorizedTenantShell({
         label: badgeLabel,
         variant: ctx.subscription.isExpiringSoon ? "warning" : "success",
       }}
-      signOutRedirect="/login"
+      signOutRedirect={toTenantHref("/login", basePath)}
     >
       {children}
     </PortalShell>
