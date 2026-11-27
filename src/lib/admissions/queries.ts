@@ -3,6 +3,7 @@ import type { AuthenticatedTenantContext } from "@/lib/auth/dal";
 import { getAppDomainConfig, hasServiceRoleEnv } from "@/lib/env";
 import { canAdmitStudentsWithinPlan } from "@/lib/admissions/schemas";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicSubscriptionPlans } from "@/lib/tenant/context";
 import type {
   AcademicYear,
   AdmissionInquiry,
@@ -91,6 +92,10 @@ async function fetchTenantPlan(
   planId: string | null
 ): Promise<SubscriptionPlan | null> {
   if (!planId) return null;
+  const plans = await getPublicSubscriptionPlans();
+  const cached = plans.find((p) => p.id === planId);
+  if (cached) return cached;
+
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from("subscription_plans")

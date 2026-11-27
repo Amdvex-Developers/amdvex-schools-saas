@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import * as z from "zod";
 import { requireTenantSession } from "@/lib/auth/dal";
@@ -42,6 +42,7 @@ const ALLOWED_LOGO_TYPES = new Map<string, string>([
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
 function revalidateSchoolAdminPaths(slug: string) {
+  updateTag(`tenant-branding-${slug}`);
   const base = `/tenant/${slug}`;
   revalidatePath(`${base}`, "layout");
   revalidatePath(`${base}/admin`);

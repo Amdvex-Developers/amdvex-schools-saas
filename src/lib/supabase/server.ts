@@ -27,13 +27,27 @@ export async function createSupabaseServerClient() {
   });
 }
 
-export function createSupabaseAdminClient() {
-  const { url, serviceRoleKey } = getSupabaseServiceRoleEnv();
+function instantiateAdminClient(url: string, serviceRoleKey: string) {
   return createClient(url, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
   });
+}
+
+let cachedAdminClient: ReturnType<typeof instantiateAdminClient> | null = null;
+let cachedAdminSignature: string | null = null;
+
+export function createSupabaseAdminClient() {
+  const { url, serviceRoleKey } = getSupabaseServiceRoleEnv();
+  const sig = `${url}|${serviceRoleKey}`;
+  if (cachedAdminClient && cachedAdminSignature === sig) {
+    return cachedAdminClient;
+  }
+
+  cachedAdminClient = instantiateAdminClient(url, serviceRoleKey);
+  cachedAdminSignature = sig;
+  return cachedAdminClient;
 }
 

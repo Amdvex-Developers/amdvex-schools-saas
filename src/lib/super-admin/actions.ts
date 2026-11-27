@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import * as z from "zod";
 import { requireSuperAdmin } from "@/lib/auth/dal";
 import { hasServiceRoleEnv } from "@/lib/env";
@@ -279,11 +279,11 @@ export async function superAdminUpdateSchoolAction(
 
   const overrideVal =
     parsed.data.maxStudentsOverride === "" ||
-    parsed.data.maxStudentsOverride === undefined
+      parsed.data.maxStudentsOverride === undefined
       ? null
       : Number(parsed.data.maxStudentsOverride);
 
-  const { error } = await admin
+  const { data: updatedTenant, error } = await admin
     .from("tenants")
     .update({
       name: parsed.data.name,
@@ -299,7 +299,9 @@ export async function superAdminUpdateSchoolAction(
       shifts_enabled: parsed.data.shiftsEnabled,
       max_students_override: overrideVal,
     })
-    .eq("id", parsed.data.tenantId);
+    .eq("id", parsed.data.tenantId)
+    .select("slug")
+    .maybeSingle();
 
   if (error) {
     return { error: error.message };
@@ -314,6 +316,9 @@ export async function superAdminUpdateSchoolAction(
     details: { name: parsed.data.name, city: parsed.data.city },
   });
 
+  if (updatedTenant?.slug) {
+    updateTag(`tenant-branding-${updatedTenant.slug}`);
+  }
   revalidatePath("/super-admin");
   return { success: true, message: `Updated ${parsed.data.name}.` };
 }
@@ -361,38 +366,38 @@ export async function superAdminManageSubscriptionAction(
   const currentEnd = new Date(tenant.subscription_ends_at);
   const startBase =
     parsed.data.status === "active" &&
-    tenant.status === "active" &&
-    currentEnd.getTime() > now.getTime()
+      tenant.status === "active" &&
+      currentEnd.getTime() > now.getTime()
       ? currentEnd
       : now;
 
   const newEndDate =
     parsed.data.extendMonths > 0
       ? computePeriodEndDate(
-          startBase,
-          parsed.data.status as TenantStatus,
-          parsed.data.billingCycle as BillingCycle,
-          parsed.data.extendMonths
-        )
+        startBase,
+        parsed.data.status as TenantStatus,
+        parsed.data.billingCycle as BillingCycle,
+        parsed.data.extendMonths
+      )
       : parsed.data.status === "trial" &&
-          (tenant.status !== "trial" || currentEnd.getTime() <= now.getTime())
+        (tenant.status !== "trial" || currentEnd.getTime() <= now.getTime())
         ? computePeriodEndDate(
-            now,
-            "trial",
-            parsed.data.billingCycle as BillingCycle,
-            1
-          )
+          now,
+          "trial",
+          parsed.data.billingCycle as BillingCycle,
+          1
+        )
         : currentEnd;
 
   const periodStart =
     newEndDate.getTime() > now.getTime()
       ? now
       : new Date(
-          Math.min(
-            new Date(tenant.subscription_starts_at).getTime(),
-            newEndDate.getTime() - 1000
-          )
-        );
+        Math.min(
+          new Date(tenant.subscription_starts_at).getTime(),
+          newEndDate.getTime() - 1000
+        )
+      );
 
   const cycleMonths =
     parsed.data.extendMonths > 0
@@ -455,6 +460,7 @@ export async function superAdminManageSubscriptionAction(
     },
   });
 
+  updateTag(`tenant-branding-${tenant.slug}`);
   revalidatePath("/super-admin");
   revalidatePath(`/tenant/${tenant.slug}`, "layout");
   return {
@@ -501,9 +507,8 @@ export async function superAdminAllocateCreditsAction(
   revalidatePath("/super-admin");
   return {
     success: true,
-    message: `${parsed.data.channel.toUpperCase()} credits updated. New balance: ${
-      row?.balance_after ?? "updated"
-    }.`,
+    message: `${parsed.data.channel.toUpperCase()} credits updated. New balance: ${row?.balance_after ?? "updated"
+      }.`,
   };
 }
 
@@ -592,6 +597,7 @@ export async function superAdminUpsertPlanAction(
     details: { code: parsed.data.code, monthly_price_pkr: parsed.data.monthlyPricePkr },
   });
 
+  updateTag("subscription-plans");
   revalidatePath("/super-admin");
   revalidatePath("/");
   revalidatePath("/onboarding");

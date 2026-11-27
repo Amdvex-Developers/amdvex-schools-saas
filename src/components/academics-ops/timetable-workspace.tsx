@@ -70,7 +70,7 @@ function AddTimetableSlotFormBody({
   const [classId, setClassId] = useState(data.classes[0]?.id ?? "");
   const [sectionId, setSectionId] = useState(
     data.sections.find((s) => s.class_id === (data.classes[0]?.id ?? ""))?.id ??
-      ""
+    ""
   );
 
   const classSections = useMemo(

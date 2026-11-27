@@ -46,10 +46,13 @@ async function TenantHomeContent({
 }) {
   await connection();
   const { slug } = await params;
-  const [origin, basePath] = await Promise.all([
-    getRequestOriginInfo(),
-    getTenantBasePath(slug),
-  ]);
+  const [origin, basePath, brandingIfConfigured, userIfConfigured] =
+    await Promise.all([
+      getRequestOriginInfo(),
+      getTenantBasePath(slug),
+      hasSupabaseEnv() ? getPublicTenantBranding(slug) : Promise.resolve(null),
+      hasSupabaseEnv() ? getSessionUser() : Promise.resolve(null),
+    ]);
   const displayHost = formatTenantDisplayHost({
     slug,
     activeHost: origin.activeHost,
@@ -96,22 +99,25 @@ async function TenantHomeContent({
     );
   }
 
-  const branding = await getPublicTenantBranding(slug);
+  const branding = brandingIfConfigured;
   if (!branding) {
     notFound();
   }
 
-  const tenant = await getTenantBySlug(slug);
-  const user = await getSessionUser();
-
-  if (user && tenant) {
-    const membership = await getTenantMembershipForUser(tenant.id, user.id);
-    if (membership) {
-      const sub = evaluateSubscriptionStatus(tenant);
-      if (sub.isLocked) {
-        redirect(toTenantHref("/subscription-locked", basePath));
+  if (userIfConfigured) {
+    const tenant = await getTenantBySlug(slug);
+    if (tenant) {
+      const membership = await getTenantMembershipForUser(
+        tenant.id,
+        userIfConfigured.id
+      );
+      if (membership) {
+        const sub = evaluateSubscriptionStatus(tenant);
+        if (sub.isLocked) {
+          redirect(toTenantHref("/subscription-locked", basePath));
+        }
+        redirect(toTenantHref(getRoleHomePath(membership.role), basePath));
       }
-      redirect(toTenantHref(getRoleHomePath(membership.role), basePath));
     }
   }
 

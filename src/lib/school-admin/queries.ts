@@ -2,6 +2,7 @@ import "server-only";
 import { hasR2Env, hasServiceRoleEnv } from "@/lib/env";
 import type { AuthenticatedTenantContext } from "@/lib/auth/dal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getPublicSubscriptionPlans } from "@/lib/tenant/context";
 import {
   buildCampusSetupChecklist,
   canAddStaffWithinPlan,
@@ -122,6 +123,10 @@ async function fetchTenantPlan(
   planId: string | null
 ): Promise<SubscriptionPlan | null> {
   if (!planId) return null;
+  const plans = await getPublicSubscriptionPlans();
+  const cached = plans.find((p) => p.id === planId);
+  if (cached) return cached;
+
   const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from("subscription_plans")

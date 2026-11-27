@@ -218,6 +218,7 @@ export function PortalShell({
               <Link
                 key={item.label}
                 href={targetHref}
+                prefetch={false}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
                   "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",

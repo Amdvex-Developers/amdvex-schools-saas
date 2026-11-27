@@ -47,8 +47,11 @@ export async function proxy(request: NextRequest) {
   });
 
   let isAuthenticated = false;
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.includes("-auth-token"));
 
-  if (hasSupabaseEnv()) {
+  if (hasSupabaseEnv() && hasAuthCookie) {
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -74,10 +77,8 @@ export async function proxy(request: NextRequest) {
       }
     );
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    isAuthenticated = Boolean(user);
+    const { data, error } = await supabase.auth.getClaims();
+    isAuthenticated = Boolean(!error && data?.claims?.sub);
   }
 
   // --------------------------------------------------------------------------

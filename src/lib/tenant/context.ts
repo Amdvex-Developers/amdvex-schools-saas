@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { cacheLife, cacheTag } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import {
   getSupabasePublicEnv,
@@ -90,6 +91,25 @@ function createStatelessAnonClient() {
   });
 }
 
+async function fetchCachedPublicPlans(): Promise<SubscriptionPlan[] | null> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("subscription-plans");
+
+  const supabase = createStatelessAnonClient();
+  const { data, error } = await supabase
+    .from("subscription_plans")
+    .select("*")
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true });
+
+  if (error || !data || data.length === 0) {
+    return null;
+  }
+
+  return data as SubscriptionPlan[];
+}
+
 export const getPublicSubscriptionPlans = cache(
   async (): Promise<SubscriptionPlan[]> => {
     if (!hasSupabaseEnv()) {
@@ -97,23 +117,32 @@ export const getPublicSubscriptionPlans = cache(
     }
 
     try {
-      const supabase = createStatelessAnonClient();
-      const { data, error } = await supabase
-        .from("subscription_plans")
-        .select("*")
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true });
-
-      if (error || !data || data.length === 0) {
-        return DEFAULT_FALLBACK_PLANS;
-      }
-
-      return data as SubscriptionPlan[];
+      const livePlans = await fetchCachedPublicPlans();
+      return livePlans ?? DEFAULT_FALLBACK_PLANS;
     } catch {
       return DEFAULT_FALLBACK_PLANS;
     }
   }
 );
+
+async function fetchCachedPublicTenantBranding(
+  normalizedSlug: string
+): Promise<PublicTenantBranding | null> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(`tenant-branding-${normalizedSlug}`);
+
+  const supabase = createStatelessAnonClient();
+  const { data, error } = await supabase.rpc("get_public_tenant_branding", {
+    p_slug: normalizedSlug,
+  });
+
+  if (error || !data || data.length === 0) {
+    return null;
+  }
+
+  return data[0] as PublicTenantBranding;
+}
 
 export const getPublicTenantBranding = cache(
   async (slug: string): Promise<PublicTenantBranding | null> => {
@@ -123,17 +152,7 @@ export const getPublicTenantBranding = cache(
     }
 
     try {
-      const supabase = createStatelessAnonClient();
-      const { data, error } = await supabase.rpc(
-        "get_public_tenant_branding",
-        { p_slug: normalized }
-      );
-
-      if (error || !data || data.length === 0) {
-        return null;
-      }
-
-      return data[0] as PublicTenantBranding;
+      return await fetchCachedPublicTenantBranding(normalized);
     } catch {
       return null;
     }

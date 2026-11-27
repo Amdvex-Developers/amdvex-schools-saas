@@ -1,8 +1,12 @@
 import "server-only";
 import { cache } from "react";
+import { cookies } from "next/headers";
 import { redirect, notFound } from "next/navigation";
-import { hasSupabaseEnv } from "@/lib/env";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { hasServiceRoleEnv, hasSupabaseEnv } from "@/lib/env";
+import {
+  createSupabaseAdminClient,
+  createSupabaseServerClient,
+} from "@/lib/supabase/server";
 import { getTenantBySlug } from "@/lib/tenant/context";
 import { toTenantHref } from "@/lib/tenant/host";
 import { getTenantBasePath } from "@/lib/tenant/server-routing";
@@ -33,26 +37,44 @@ export interface AuthenticatedTenantContext {
   subscription: SubscriptionEvaluation;
 }
 
-export const getSessionUser = cache(async () => {
-  if (!hasSupabaseEnv()) {
-    return null;
+export const getSessionUser = cache(
+  async (): Promise<{ id: string; email: string | null } | null> => {
+    if (!hasSupabaseEnv()) {
+      return null;
+    }
+
+    const cookieStore = await cookies();
+    const hasAuthCookie = cookieStore
+      .getAll()
+      .some((c) => c.name.includes("-auth-token"));
+    if (!hasAuthCookie) {
+      return null;
+    }
+
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getClaims();
+    const sub = data?.claims?.sub;
+    if (error || typeof sub !== "string" || !sub) {
+      return null;
+    }
+
+    return {
+      id: sub,
+      email: typeof data.claims.email === "string" ? data.claims.email : null,
+    };
   }
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-  if (error || !user) return null;
-  return user;
-});
+);
 
 export const getUserProfile = cache(
   async (userId: string): Promise<UserProfile | null> => {
     if (!hasSupabaseEnv()) {
       return null;
     }
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase
+
+    const client = hasServiceRoleEnv()
+      ? createSupabaseAdminClient()
+      : await createSupabaseServerClient();
+    const { data, error } = await client
       .from("profiles")
       .select("*")
       .eq("id", userId)
@@ -83,25 +105,30 @@ export async function requireSuperAdmin(
   };
 }
 
-export async function getTenantMembershipForUser(
-  tenantId: string,
-  userId: string
-): Promise<TenantMembership | null> {
-  if (!hasSupabaseEnv()) {
-    return null;
-  }
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from("tenant_memberships")
-    .select("*")
-    .eq("tenant_id", tenantId)
-    .eq("user_id", userId)
-    .eq("is_active", true)
-    .maybeSingle();
+export const getTenantMembershipForUser = cache(
+  async (
+    tenantId: string,
+    userId: string
+  ): Promise<TenantMembership | null> => {
+    if (!hasSupabaseEnv()) {
+      return null;
+    }
 
-  if (error || !data) return null;
-  return data as TenantMembership;
-}
+    const client = hasServiceRoleEnv()
+      ? createSupabaseAdminClient()
+      : await createSupabaseServerClient();
+    const { data, error } = await client
+      .from("tenant_memberships")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return data as TenantMembership;
+  }
+);
 
 export async function requireTenantSession(
   slug: string,
@@ -111,14 +138,16 @@ export async function requireTenantSession(
     nextPath?: string;
   } = {}
 ): Promise<AuthenticatedTenantContext> {
-  const tenant = await getTenantBySlug(slug);
+  const [tenant, user, basePath] = await Promise.all([
+    getTenantBySlug(slug),
+    getSessionUser(),
+    getTenantBasePath(slug),
+  ]);
+
   if (!tenant) {
     notFound();
   }
 
-  const basePath = await getTenantBasePath(slug);
-
-  const user = await getSessionUser();
   if (!user) {
     const resolvedNext = options.nextPath
       ? toTenantHref(options.nextPath, basePath)

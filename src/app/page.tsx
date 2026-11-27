@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
 import {
   ArrowRight,
   Barcode,
@@ -68,7 +67,6 @@ const PLATFORM_FEATURES = [
 ];
 
 async function PricingSection() {
-  await connection();
   const plans = await getPublicSubscriptionPlans();
 
   return (

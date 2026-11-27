@@ -17,9 +17,10 @@ export function useTenantHref() {
 
 export function TenantLink({
   href,
+  prefetch = false,
   ...props
 }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const resolveHref = useTenantHref();
-  return <Link href={resolveHref(href)} {...props} />;
+  return <Link href={resolveHref(href)} prefetch={prefetch} {...props} />;
 }
 
