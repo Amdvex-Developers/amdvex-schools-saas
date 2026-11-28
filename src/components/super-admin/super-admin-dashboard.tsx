@@ -1,6 +1,13 @@
+"use client";
+
+import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
+import { BrokersAndLeadsTab } from "@/components/super-admin/brokers-leads-tab";
+import type { SchoolDialogPrefill } from "@/components/super-admin/school-dialogs";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import type { BrokerLeadJoinedRow } from "@/lib/brokers/queries";
 import {
   Card,
   CardContent,
@@ -29,6 +36,30 @@ export function SuperAdminDashboard({
   protocol: "http" | "https";
   useSubdomains?: boolean;
 }) {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get("tab") === "brokers" ? "brokers" : "schools";
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [approvePrefill, setApprovePrefill] = useState<
+    SchoolDialogPrefill | undefined
+  >(undefined);
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false);
+
+  const pendingLeadsCount = data.brokersOverview.leads.filter(
+    (l) => l.status === "pending_review"
+  ).length;
+
+  function handleApproveLead(lead: BrokerLeadJoinedRow) {
+    setApprovePrefill({
+      schoolName: lead.school_name,
+      city: lead.city,
+      principalName: lead.principal_name,
+      principalPhone: lead.principal_phone,
+      referredByBrokerId: lead.broker_id,
+      referralCodeUsed: lead.brokerReferralCode,
+      sourceLeadId: lead.id,
+    });
+    setApproveDialogOpen(true);
+  }
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -43,7 +74,22 @@ export function SuperAdminDashboard({
         </div>
 
         {data.serviceRoleConfigured ? (
-          <CreateSchoolDialog plans={data.plans} rootDomain={rootDomain} />
+          <>
+            <CreateSchoolDialog
+              plans={data.plans}
+              rootDomain={rootDomain}
+              brokers={data.brokersOverview.brokers}
+            />
+            <CreateSchoolDialog
+              plans={data.plans}
+              rootDomain={rootDomain}
+              brokers={data.brokersOverview.brokers}
+              prefill={approvePrefill}
+              controlledOpen={approveDialogOpen}
+              onControlledOpenChange={setApproveDialogOpen}
+              hideTrigger
+            />
+          </>
         ) : null}
       </div>
 
@@ -66,10 +112,18 @@ export function SuperAdminDashboard({
 
       <SuperAdminMetricsCards metrics={data.metrics} />
 
-      <Tabs defaultValue="schools" className="w-full">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList>
           <TabsTrigger value="schools">
             Schools ({data.schools.length})
+          </TabsTrigger>
+          <TabsTrigger value="brokers">
+            Brokers &amp; Leads ({data.brokersOverview.brokers.length})
+            {pendingLeadsCount > 0 ? (
+              <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
+                {pendingLeadsCount}
+              </span>
+            ) : null}
           </TabsTrigger>
           <TabsTrigger value="plans">
             Monthly Plans ({data.plans.length})
@@ -89,6 +143,14 @@ export function SuperAdminDashboard({
             protocol={protocol}
             useSubdomains={useSubdomains}
             referenceNowIso={data.referenceNowIso}
+          />
+        </TabsContent>
+
+        <TabsContent value="brokers">
+          <BrokersAndLeadsTab
+            overview={data.brokersOverview}
+            serviceRoleConfigured={data.serviceRoleConfigured}
+            onApproveLead={handleApproveLead}
           />
         </TabsContent>
 

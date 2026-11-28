@@ -111,6 +111,9 @@ export async function publicOnboardSchoolAction(
   _prevState: ActionResultState,
   formData: FormData
 ): Promise<ActionResultState> {
+  const actor = await requireSuperAdmin("/onboarding");
+  if (!hasServiceRoleEnv()) return missingServiceRoleState();
+
   const parsed = PublicOnboardingSchema.safeParse({
     planId: formData.get("planId"),
     schoolName: formData.get("schoolName"),
@@ -121,7 +124,7 @@ export async function publicOnboardSchoolAction(
     schoolPhone: formData.get("schoolPhone"),
     schoolEmail: formData.get("schoolEmail"),
     shiftsEnabled: getCheckedShifts(formData),
-    primaryColor: formData.get("primaryColor") || "#0f766e",
+    primaryColor: formData.get("primaryColor") || "#065F46",
     principalName: formData.get("principalName"),
     principalEmail: formData.get("principalEmail"),
     principalPhone: formData.get("principalPhone"),
@@ -146,7 +149,7 @@ export async function publicOnboardSchoolAction(
       initialStatus: "trial",
       billingCycle: "monthly",
     },
-    { mode: "public_onboarding" }
+    { mode: "super_admin", actorUserId: actor.userId }
   );
 
   if (res.error || !res.data) {
@@ -203,7 +206,7 @@ export async function superAdminCreateSchoolAction(
     schoolPhone: formData.get("schoolPhone"),
     schoolEmail: formData.get("schoolEmail"),
     shiftsEnabled: getCheckedShifts(formData),
-    primaryColor: formData.get("primaryColor") || "#0f766e",
+    primaryColor: formData.get("primaryColor") || "#065F46",
     principalName: formData.get("principalName"),
     principalEmail: formData.get("principalEmail"),
     principalPhone: formData.get("principalPhone"),
@@ -213,6 +216,9 @@ export async function superAdminCreateSchoolAction(
     billingCycle: formData.get("billingCycle") || "monthly",
     registrationNo: formData.get("registrationNo") || undefined,
     emisCode: formData.get("emisCode") || undefined,
+    referredByBrokerId: formData.get("referredByBrokerId") || undefined,
+    referralCodeUsed: formData.get("referralCodeUsed") || undefined,
+    sourceLeadId: formData.get("sourceLeadId") || undefined,
     ...parseWhatsAppFormFields(formData),
   });
 
@@ -236,6 +242,7 @@ export async function superAdminCreateSchoolAction(
   }
 
   revalidatePath("/super-admin");
+  revalidatePath("/broker");
   return {
     success: true,
     message: `Provisioned ${res.data.tenant.name} (${res.data.tenant.slug}) on ${res.data.plan.name}.`,

@@ -90,8 +90,12 @@ export async function proxy(request: NextRequest) {
       return response;
     }
 
-    // Super Admin portal is strictly restricted to the root domain
-    if (pathname.startsWith("/super-admin")) {
+    // Super Admin, Onboarding & Broker portals are strictly restricted to the root domain
+    if (
+      pathname.startsWith("/super-admin") ||
+      pathname.startsWith("/onboarding") ||
+      pathname.startsWith("/broker")
+    ) {
       return copyCookies(
         response,
         NextResponse.redirect(new URL("/unauthorized", request.url))
@@ -128,7 +132,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // --------------------------------------------------------------------------
-  // 2. Root Domain Routing (`yourdomain.com` / `localhost:3000`)
+  // 2. Root Domain Routing (`yourdomain.com` / `localhost:3000` / Vercel)
   // --------------------------------------------------------------------------
   // Prevent external access to internal `/tenant/*` rewrite target when running on
   // a custom wildcard production domain, while keeping Vercel `.vercel.app` preview URLs usable.
@@ -152,25 +156,28 @@ export async function proxy(request: NextRequest) {
   // Optimistic auth check for path-based school portal routes (`/tenant/<slug>/*`)
   const pathTenantMatch = pathname.match(/^\/tenant\/([a-z0-9-]+)(\/.*)?$/i);
   if (pathTenantMatch?.[1]) {
-    const pathSlug = pathTenantMatch[1].toLowerCase();
     const subPath = pathTenantMatch[2] || "/";
     const isProtectedPathTenantRoute = TENANT_PROTECTED_PREFIXES.some(
       (prefix) => subPath === prefix || subPath.startsWith(`${prefix}/`)
     );
 
     if (hasSupabaseEnv() && isProtectedPathTenantRoute && !isAuthenticated) {
-      const loginUrl = new URL(`/tenant/${pathSlug}/login`, request.url);
+      const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", `${pathname}${search}`);
       return copyCookies(response, NextResponse.redirect(loginUrl));
     }
   }
 
-  // Optimistic auth check for Super Admin Portal
-  if (
-    hasSupabaseEnv() &&
-    (pathname === "/super-admin" || pathname.startsWith("/super-admin/")) &&
-    !isAuthenticated
-  ) {
+  // Optimistic auth check for Super Admin, restricted Onboarding, and Broker Portals
+  const isProtectedRootRoute =
+    pathname === "/super-admin" ||
+    pathname.startsWith("/super-admin/") ||
+    pathname === "/onboarding" ||
+    pathname.startsWith("/onboarding/") ||
+    pathname === "/broker" ||
+    pathname.startsWith("/broker/");
+
+  if (hasSupabaseEnv() && isProtectedRootRoute && !isAuthenticated) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     return copyCookies(response, NextResponse.redirect(loginUrl));

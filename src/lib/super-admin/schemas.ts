@@ -142,6 +142,9 @@ export const SuperAdminCreateSchoolSchema = PublicOnboardingSchema.extend({
   billingCycle: z.enum(["monthly", "quarterly", "annual"]).default("monthly"),
   registrationNo: z.string().trim().max(60).optional(),
   emisCode: z.string().trim().max(60).optional(),
+  referredByBrokerId: z.uuid().optional(),
+  referralCodeUsed: z.string().trim().toUpperCase().max(32).optional(),
+  sourceLeadId: z.uuid().optional(),
 });
 
 export const UpdateSchoolSchema = z.object({

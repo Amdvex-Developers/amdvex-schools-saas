@@ -262,30 +262,62 @@ export async function provisionSchoolAndPrincipal(
       ? Math.min(100, plan.monthly_whatsapp_quota)
       : plan.monthly_whatsapp_quota;
 
+  // Optional partner broker attribution
+  let resolvedBrokerId: string | null = null;
+  let resolvedReferralCode: string | null = input.referralCodeUsed?.trim().toUpperCase() || null;
+  if (input.referredByBrokerId) {
+    const { data: brokerRow } = await admin
+      .from("brokers")
+      .select("id, referral_code")
+      .eq("id", input.referredByBrokerId)
+      .maybeSingle();
+    if (brokerRow) {
+      resolvedBrokerId = brokerRow.id as string;
+      resolvedReferralCode =
+        resolvedReferralCode ?? ((brokerRow.referral_code as string | null) ?? null);
+    }
+  } else if (resolvedReferralCode) {
+    const { data: brokerByCode } = await admin
+      .from("brokers")
+      .select("id, referral_code")
+      .eq("referral_code", resolvedReferralCode)
+      .maybeSingle();
+    if (brokerByCode) {
+      resolvedBrokerId = brokerByCode.id as string;
+      resolvedReferralCode = brokerByCode.referral_code as string;
+    }
+  }
+
   // 4. Insert tenant (roll back auth user if tenant creation fails)
+  const tenantInsertPayload: Record<string, unknown> = {
+    slug: normalizedSlug,
+    name: input.schoolName,
+    city: input.city,
+    province: input.province,
+    address: input.address || null,
+    phone: schoolPhone,
+    email: input.schoolEmail,
+    registration_no: input.registrationNo || null,
+    emis_code: input.emisCode || null,
+    primary_color: input.primaryColor,
+    shifts_enabled: input.shiftsEnabled,
+    status,
+    subscription_plan_id: plan.id,
+    subscription_starts_at: now.toISOString(),
+    subscription_ends_at: periodEnd.toISOString(),
+    trial_ends_at: status === "trial" ? periodEnd.toISOString() : null,
+    sms_credits_balance: initialSmsCredits,
+    whatsapp_credits_balance: initialWhatsappCredits,
+    onboarded_by: options.actorUserId ?? userId,
+  };
+  if (resolvedBrokerId) {
+    tenantInsertPayload.referred_by_broker_id = resolvedBrokerId;
+    tenantInsertPayload.referral_code_used = resolvedReferralCode;
+  }
+
   const { data: tenantRow, error: tenantErr } = await admin
     .from("tenants")
-    .insert({
-      slug: normalizedSlug,
-      name: input.schoolName,
-      city: input.city,
-      province: input.province,
-      address: input.address || null,
-      phone: schoolPhone,
-      email: input.schoolEmail,
-      registration_no: input.registrationNo || null,
-      emis_code: input.emisCode || null,
-      primary_color: input.primaryColor,
-      shifts_enabled: input.shiftsEnabled,
-      status,
-      subscription_plan_id: plan.id,
-      subscription_starts_at: now.toISOString(),
-      subscription_ends_at: periodEnd.toISOString(),
-      trial_ends_at: status === "trial" ? periodEnd.toISOString() : null,
-      sms_credits_balance: initialSmsCredits,
-      whatsapp_credits_balance: initialWhatsappCredits,
-      onboarded_by: options.actorUserId ?? userId,
-    })
+    .insert(tenantInsertPayload)
     .select("*")
     .single();
 
@@ -410,6 +442,18 @@ export async function provisionSchoolAndPrincipal(
     { onConflict: "tenant_id" }
   );
 
+  if (input.sourceLeadId) {
+    await admin
+      .from("broker_leads")
+      .update({
+        status: "registered",
+        converted_tenant_id: tenant.id,
+        reviewed_by: options.actorUserId ?? userId,
+        reviewed_at: now.toISOString(),
+      })
+      .eq("id", input.sourceLeadId);
+  }
+
   await admin.from("audit_logs").insert({
     tenant_id: tenant.id,
     actor_user_id: options.actorUserId ?? userId,
@@ -421,6 +465,8 @@ export async function provisionSchoolAndPrincipal(
       plan_code: plan.code,
       status,
       mode: options.mode,
+      referred_by_broker_id: resolvedBrokerId,
+      source_lead_id: input.sourceLeadId ?? null,
       whatsapp_mode: waMode,
       whatsapp_auto_send: waAutoSend,
     },

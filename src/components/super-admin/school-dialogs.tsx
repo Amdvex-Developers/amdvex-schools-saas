@@ -9,6 +9,7 @@ import {
   Pencil,
   Plus,
 } from "lucide-react";
+import { AccentColorPicker } from "@/components/ui/accent-color-picker";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +27,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { PAKISTAN_PROVINCES, formatPKR } from "@/lib/pk-format";
 import { WhatsAppOnboardingFields } from "@/components/comms/whatsapp-onboarding-fields";
+import type { BrokerSummaryRow } from "@/lib/brokers/queries";
 import {
   superAdminAllocateCreditsAction,
   superAdminCreateSchoolAction,
@@ -36,6 +38,16 @@ import {
 import { slugifySchoolName, type SchoolWithPlan } from "@/lib/super-admin/schemas";
 import { usePreservedAction } from "@/lib/use-preserved-action";
 import type { SubscriptionPlan } from "@/types/database";
+
+export interface SchoolDialogPrefill {
+  schoolName: string;
+  city: string;
+  principalName: string;
+  principalPhone: string;
+  referredByBrokerId?: string;
+  referralCodeUsed?: string;
+  sourceLeadId?: string;
+}
 
 const INITIAL_STATE: ActionResultState = {};
 
@@ -72,22 +84,34 @@ function ActionFeedback({ state }: { state: ActionResultState }) {
 
 function CreateSchoolFormBody({
   plans,
-  rootDomain,
+  brokers = [],
+  prefill,
   onCancel,
   onSucceeded,
 }: {
   plans: SubscriptionPlan[];
-  rootDomain: string;
+  brokers?: BrokerSummaryRow[];
+  prefill?: SchoolDialogPrefill;
   onCancel: () => void;
   onSucceeded: () => void;
 }) {
-  const [schoolName, setSchoolName] = useState("");
-  const [slug, setSlug] = useState("");
+  const [schoolName, setSchoolName] = useState(prefill?.schoolName ?? "");
+  const [slug, setSlug] = useState(
+    prefill?.schoolName ? slugifySchoolName(prefill.schoolName) : ""
+  );
   const [slugEdited, setSlugEdited] = useState(false);
+  const [primaryColor, setPrimaryColor] = useState("#065F46");
+  const [selectedBrokerId, setSelectedBrokerId] = useState(
+    prefill?.referredByBrokerId ?? ""
+  );
   const { formRef, state, pending, handleSubmit } = usePreservedAction(
     superAdminCreateSchoolAction,
     INITIAL_STATE
   );
+
+  const selectedBroker = brokers.find((b) => b.id === selectedBrokerId);
+  const activeReferralCode =
+    selectedBroker?.referral_code ?? prefill?.referralCodeUsed ?? "";
 
   useEffect(() => {
     if (state.success) {
@@ -99,6 +123,24 @@ function CreateSchoolFormBody({
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+      {prefill?.sourceLeadId ? (
+        <input type="hidden" name="sourceLeadId" value={prefill.sourceLeadId} />
+      ) : null}
+      {selectedBrokerId ? (
+        <input
+          type="hidden"
+          name="referredByBrokerId"
+          value={selectedBrokerId}
+        />
+      ) : null}
+      {activeReferralCode ? (
+        <input
+          type="hidden"
+          name="referralCodeUsed"
+          value={activeReferralCode}
+        />
+      ) : null}
+
       <ActionFeedback state={state} />
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -119,8 +161,11 @@ function CreateSchoolFormBody({
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="sa-slug">Subdomain Slug</Label>
+          <Label htmlFor="sa-slug">Campus Portal Slug</Label>
           <div className="flex items-center gap-2">
+            <span className="font-mono text-xs text-muted-foreground shrink-0">
+              /tenant/
+            </span>
             <Input
               id="sa-slug"
               name="slug"
@@ -133,15 +178,17 @@ function CreateSchoolFormBody({
               className="font-mono"
               required
             />
-            <span className="text-xs text-muted-foreground shrink-0">
-              .{rootDomain}
-            </span>
           </div>
         </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="sa-city">City</Label>
-          <Input id="sa-city" name="city" defaultValue="Lahore" required />
+          <Input
+            id="sa-city"
+            name="city"
+            defaultValue={prefill?.city ?? "Lahore"}
+            required
+          />
         </div>
 
         <div className="space-y-1.5">
@@ -243,16 +290,34 @@ function CreateSchoolFormBody({
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="sa-primaryColor">Brand Accent Color</Label>
-          <Input
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label htmlFor="sa-primaryColor">Portal Accent Color</Label>
+          <AccentColorPicker
             id="sa-primaryColor"
             name="primaryColor"
-            type="color"
-            defaultValue="#0f766e"
-            className="h-10 p-1 cursor-pointer"
+            value={primaryColor}
+            onChange={setPrimaryColor}
+            showPreviewPill
           />
         </div>
+
+        {brokers.length > 0 || prefill?.referredByBrokerId ? (
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="sa-broker">Referred by Partner Broker (Optional)</Label>
+            <Select
+              id="sa-broker"
+              value={selectedBrokerId}
+              onChange={(e) => setSelectedBrokerId(e.target.value)}
+            >
+              <option value="">Direct Platform Provisioning (No Broker)</option>
+              {brokers.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.full_name} ({b.referral_code})
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
       </div>
 
       <div className="border-t border-border pt-4 space-y-3">
@@ -265,6 +330,7 @@ function CreateSchoolFormBody({
             <Input
               id="sa-principalName"
               name="principalName"
+              defaultValue={prefill?.principalName ?? ""}
               placeholder="Prof. Tariq Mahmood"
               required
             />
@@ -274,6 +340,7 @@ function CreateSchoolFormBody({
             <Input
               id="sa-principalPhone"
               name="principalPhone"
+              defaultValue={prefill?.principalPhone ?? ""}
               placeholder="0321-7654321"
               required
             />
@@ -326,18 +393,29 @@ function CreateSchoolFormBody({
 
 export function CreateSchoolDialog({
   plans,
-  rootDomain,
+  brokers = [],
+  prefill,
+  controlledOpen,
+  onControlledOpenChange,
+  hideTrigger = false,
 }: {
   plans: SubscriptionPlan[];
-  rootDomain: string;
+  rootDomain?: string;
+  brokers?: BrokerSummaryRow[];
+  prefill?: SchoolDialogPrefill;
+  controlledOpen?: boolean;
+  onControlledOpenChange?: (next: boolean) => void;
+  hideTrigger?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const [sessionKey, setSessionKey] = useState(0);
-  const closeDialog = useCallback(() => setOpen(false), []);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = onControlledOpenChange ?? setUncontrolledOpen;
+  const closeDialog = useCallback(() => setOpen(false), [setOpen]);
 
   useLayoutEffect(() => {
     return () => setOpen(false);
-  }, []);
+  }, [setOpen]);
 
   return (
     <Dialog
@@ -347,25 +425,32 @@ export function CreateSchoolDialog({
         setOpen(next);
       }}
     >
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="h-4 w-4" />
-          Onboard New School
-        </Button>
-      </DialogTrigger>
+      {!hideTrigger ? (
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="h-4 w-4" />
+            Onboard New School
+          </Button>
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Onboard New School Campus</DialogTitle>
+          <DialogTitle>
+            {prefill?.sourceLeadId
+              ? "Approve Broker Request & Register School"
+              : "Onboard New School Campus"}
+          </DialogTitle>
           <DialogDescription>
-            Provisions a tenant subdomain, subscription ledger, initial SMS/WhatsApp
-            credits, Pakistani classes/fee defaults, and Principal login.
+            Provisions an isolated school workspace, subscription ledger,
+            starter Pakistani defaults, and Principal login.
           </DialogDescription>
         </DialogHeader>
 
         <CreateSchoolFormBody
-          key={sessionKey}
+          key={`${sessionKey}-${prefill?.sourceLeadId ?? "new"}`}
           plans={plans}
-          rootDomain={rootDomain}
+          brokers={brokers}
+          prefill={prefill}
           onCancel={closeDialog}
           onSucceeded={closeDialog}
         />
@@ -413,13 +498,12 @@ function EditSchoolFormBody({
             placeholder="AL-NOOR"
           />
         </div>
-        <div className="space-y-1.5">
-          <Label>Brand Accent</Label>
-          <Input
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label>Portal Accent Color</Label>
+          <AccentColorPicker
             name="primaryColor"
-            type="color"
             defaultValue={school.primary_color}
-            className="h-10 p-1"
+            showPreviewPill
           />
         </div>
         <div className="space-y-1.5">

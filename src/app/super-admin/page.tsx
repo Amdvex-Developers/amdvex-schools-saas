@@ -21,6 +21,11 @@ async function SuperAdminWorkspace() {
       userName={ctx.profile.full_name}
       userEmail={ctx.email}
       role="super_admin"
+      isSuperAdmin
+      superAdminSchools={overview.schools.map((s) => ({
+        slug: s.slug,
+        name: s.name,
+      }))}
       signOutRedirect="/login"
     >
       <SuperAdminDashboard

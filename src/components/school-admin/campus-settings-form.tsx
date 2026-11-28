@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { TenantLink } from "@/components/tenant/tenant-link";
-import { Building2, ImagePlus, MessageSquareCode, Palette, Save } from "lucide-react";
+import { Building2, ImagePlus, MessageSquareCode, Save } from "lucide-react";
 import { SchoolActionFeedback } from "@/components/school-admin/action-feedback";
+import { AccentColorPicker } from "@/components/ui/accent-color-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,22 +108,15 @@ export function CampusSettingsForm({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="primaryColor">Brand Accent Color</Label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="primaryColor"
-                    name="primaryColor"
-                    type="color"
-                    value={primaryColor}
-                    onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="h-10 w-14 cursor-pointer rounded-lg border border-input bg-card p-1"
-                  />
-                  <div className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-3 py-2 font-mono text-xs">
-                    <Palette className="h-3.5 w-3.5 text-muted-foreground" />
-                    {primaryColor}
-                  </div>
-                </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="primaryColor">Portal Accent Color</Label>
+                <AccentColorPicker
+                  id="primaryColor"
+                  name="primaryColor"
+                  value={primaryColor}
+                  onChange={setPrimaryColor}
+                  showPreviewPill
+                />
               </div>
 
               <div className="space-y-1.5">

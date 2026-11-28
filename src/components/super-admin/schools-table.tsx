@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ExternalLink, Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, ExternalLink, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -140,6 +142,11 @@ export function SchoolsManagementTable({
                           <span className="font-semibold text-foreground">
                             {school.name}
                           </span>
+                          {school.referral_code_used ? (
+                            <Badge variant="outline" className="font-mono text-[10px]">
+                              REF: {school.referral_code_used}
+                            </Badge>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <a
@@ -227,6 +234,12 @@ export function SchoolsManagementTable({
 
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
+                        <Button asChild size="sm">
+                          <Link href={`/tenant/${school.slug}/dashboard`}>
+                            School Admin
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </Button>
                         <ManageSubscriptionDialog school={school} plans={plans} />
                         <AllocateCreditsDialog school={school} />
                         <EditSchoolDialog school={school} />

@@ -14,12 +14,17 @@ export type BillingCycle = "monthly" | "quarterly" | "annual";
 
 export type AppRole =
   | "super_admin"
+  | "broker"
   | "school_admin"
   | "accountant"
   | "teacher"
   | "parent";
 
-export type SchoolRole = Exclude<AppRole, "super_admin">;
+export type SchoolRole = Exclude<AppRole, "super_admin" | "broker">;
+
+export type BrokerStatus = "active" | "suspended";
+
+export type BrokerLeadStatus = "pending_review" | "registered" | "rejected";
 
 export type ShiftType = "morning" | "evening";
 
@@ -132,8 +137,54 @@ export interface Tenant {
   sms_credits_balance: number;
   whatsapp_credits_balance: number;
   suspension_reason: string | null;
+  referred_by_broker_id?: string | null;
+  referral_code_used?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface Broker {
+  id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  cnic: string | null;
+  city: string;
+  referral_code: string;
+  commission_percent: number;
+  status: BrokerStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BrokerLead {
+  id: string;
+  broker_id: string;
+  school_name: string;
+  city: string;
+  principal_name: string;
+  principal_phone: string;
+  approx_students: number | null;
+  notes: string | null;
+  status: BrokerLeadStatus;
+  converted_tenant_id: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  rejection_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BrokerReferredSchoolStatus {
+  id: string;
+  school_name: string;
+  city: string;
+  plan_name: string;
+  status: TenantStatus;
+  referral_code_used: string | null;
+  created_at: string;
 }
 
 export interface PublicTenantBranding {

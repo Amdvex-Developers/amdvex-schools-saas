@@ -8,14 +8,18 @@ import {
   createSupabaseServerClient,
 } from "@/lib/supabase/server";
 import { getTenantBySlug } from "@/lib/tenant/context";
-import { toTenantHref } from "@/lib/tenant/host";
-import { getTenantBasePath } from "@/lib/tenant/server-routing";
+import { buildTenantPortalEntryUrl, toTenantHref } from "@/lib/tenant/host";
+import {
+  getRequestOriginInfo,
+  getTenantBasePath,
+} from "@/lib/tenant/server-routing";
 import {
   evaluateSubscriptionStatus,
   getRoleHomePath,
   type SubscriptionEvaluation,
 } from "@/lib/tenant/subscription";
 import type {
+  Broker,
   SchoolRole,
   Tenant,
   TenantMembership,
@@ -28,6 +32,14 @@ export interface AuthenticatedSuperAdminContext {
   profile: UserProfile;
 }
 
+export interface AuthenticatedBrokerContext {
+  userId: string;
+  email: string | null;
+  profile: UserProfile;
+  broker: Broker | null;
+  isSuperAdminPreview: boolean;
+}
+
 export interface AuthenticatedTenantContext {
   userId: string;
   email: string | null;
@@ -35,6 +47,7 @@ export interface AuthenticatedTenantContext {
   tenant: Tenant;
   membership: TenantMembership;
   subscription: SubscriptionEvaluation;
+  isSuperAdminImpersonating?: boolean;
 }
 
 export const getSessionUser = cache(
@@ -85,6 +98,52 @@ export const getUserProfile = cache(
   }
 );
 
+export const getBrokerByUserId = cache(
+  async (userId: string): Promise<Broker | null> => {
+    if (!hasSupabaseEnv()) {
+      return null;
+    }
+
+    const client = hasServiceRoleEnv()
+      ? createSupabaseAdminClient()
+      : await createSupabaseServerClient();
+    const { data, error } = await client
+      .from("brokers")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return {
+      ...(data as Broker),
+      commission_percent: Number((data as Broker).commission_percent),
+    };
+  }
+);
+
+export const getBrokerById = cache(
+  async (brokerId: string): Promise<Broker | null> => {
+    if (!hasSupabaseEnv()) {
+      return null;
+    }
+
+    const client = hasServiceRoleEnv()
+      ? createSupabaseAdminClient()
+      : await createSupabaseServerClient();
+    const { data, error } = await client
+      .from("brokers")
+      .select("*")
+      .eq("id", brokerId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    return {
+      ...(data as Broker),
+      commission_percent: Number((data as Broker).commission_percent),
+    };
+  }
+);
+
 export async function requireSuperAdmin(
   nextPath = "/super-admin"
 ): Promise<AuthenticatedSuperAdminContext> {
@@ -102,6 +161,62 @@ export async function requireSuperAdmin(
     userId: user.id,
     email: user.email ?? null,
     profile,
+  };
+}
+
+export async function requireBrokerSession(options?: {
+  inspectBrokerId?: string;
+}): Promise<AuthenticatedBrokerContext> {
+  const user = await getSessionUser();
+  if (!user) {
+    redirect("/login?next=/broker");
+  }
+
+  const profile = await getUserProfile(user.id);
+  if (!profile) {
+    redirect("/unauthorized");
+  }
+
+  if (profile.is_super_admin) {
+    let broker: Broker | null = null;
+    if (options?.inspectBrokerId) {
+      broker = await getBrokerById(options.inspectBrokerId);
+    } else if (hasServiceRoleEnv()) {
+      const admin = createSupabaseAdminClient();
+      const { data } = await admin
+        .from("brokers")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (data) {
+        broker = {
+          ...(data as Broker),
+          commission_percent: Number((data as Broker).commission_percent),
+        };
+      }
+    }
+
+    return {
+      userId: user.id,
+      email: user.email ?? null,
+      profile,
+      broker,
+      isSuperAdminPreview: true,
+    };
+  }
+
+  const broker = await getBrokerByUserId(user.id);
+  if (!broker || broker.status !== "active") {
+    redirect("/unauthorized");
+  }
+
+  return {
+    userId: user.id,
+    email: user.email ?? null,
+    profile,
+    broker,
+    isSuperAdminPreview: false,
   };
 }
 
@@ -150,12 +265,12 @@ export async function requireTenantSession(
 
   if (!user) {
     const resolvedNext = options.nextPath
-      ? toTenantHref(options.nextPath, basePath)
-      : "";
+      ? toTenantHref(options.nextPath, `/tenant/${tenant.slug}`)
+      : `/tenant/${tenant.slug}/dashboard`;
     const nextQuery = resolvedNext
       ? `?next=${encodeURIComponent(resolvedNext)}`
       : "";
-    redirect(`${toTenantHref("/login", basePath)}${nextQuery}`);
+    redirect(`/login${nextQuery}`);
   }
 
   const [profile, membership] = await Promise.all([
@@ -163,11 +278,39 @@ export async function requireTenantSession(
     getTenantMembershipForUser(tenant.id, user.id),
   ]);
 
-  if (!profile || !membership) {
-    redirect(toTenantHref("/unauthorized", basePath));
+  if (!profile) {
+    redirect("/unauthorized");
   }
 
   const subscription = evaluateSubscriptionStatus(tenant);
+
+  // Exclusive Super Admin cross-campus visibility: can enter any school workspace cleanly
+  if (profile.is_super_admin) {
+    const syntheticMembership: TenantMembership = membership ?? {
+      id: `super-admin-${tenant.id}`,
+      tenant_id: tenant.id,
+      user_id: user.id,
+      role: "school_admin",
+      is_active: true,
+      employee_code: "PLATFORM-ADMIN",
+      designation: "Platform Super Admin",
+    };
+
+    return {
+      userId: user.id,
+      email: user.email ?? null,
+      profile,
+      tenant,
+      membership: syntheticMembership,
+      subscription,
+      isSuperAdminImpersonating: !membership,
+    };
+  }
+
+  if (!membership) {
+    redirect(toTenantHref("/unauthorized", basePath));
+  }
+
   if (subscription.isLocked && !options.allowWhenLocked) {
     redirect(toTenantHref("/subscription-locked", basePath));
   }
@@ -187,6 +330,153 @@ export async function requireTenantSession(
     tenant,
     membership,
     subscription,
+    isSuperAdminImpersonating: false,
   };
 }
 
+/**
+ * Resolves the exact authenticated landing route for the single unified `/login`:
+ * - `super_admin` -> `/super-admin`
+ * - active `broker` -> `/broker`
+ * - school user (`school_admin | accountant | teacher | parent`) -> `/tenant/[slug]/dashboard`
+ */
+export async function resolveAuthenticatedHomeDestination(
+  userId: string,
+  preferredNextPath?: string | null
+): Promise<{ destination?: string; error?: string }> {
+  const [profile, broker, origin] = await Promise.all([
+    getUserProfile(userId),
+    getBrokerByUserId(userId),
+    getRequestOriginInfo(),
+  ]);
+
+  const cleanNext =
+    preferredNextPath &&
+    preferredNextPath.startsWith("/") &&
+    !preferredNextPath.startsWith("//") &&
+    preferredNextPath !== "/login"
+      ? preferredNextPath
+      : null;
+
+  if (profile?.is_super_admin) {
+    return { destination: cleanNext ?? "/super-admin" };
+  }
+
+  if (broker) {
+    if (broker.status !== "active") {
+      return {
+        error:
+          "Your broker account has been suspended. Contact platform administrator.",
+      };
+    }
+    return {
+      destination:
+        cleanNext && cleanNext.startsWith("/broker") ? cleanNext : "/broker",
+    };
+  }
+
+  const client = hasServiceRoleEnv()
+    ? createSupabaseAdminClient()
+    : await createSupabaseServerClient();
+
+  const { data: memberships } = await client
+    .from("tenant_memberships")
+    .select(
+      "tenant_id, role, is_active, created_at, tenants(id, slug, status, subscription_ends_at, trial_ends_at, suspension_reason)"
+    )
+    .eq("user_id", userId)
+    .eq("is_active", true)
+    .order("created_at", { ascending: false });
+
+  type MembershipJoined = {
+    tenant_id: string;
+    role: SchoolRole;
+    is_active: boolean;
+    tenants:
+      | Pick<
+          Tenant,
+          | "id"
+          | "slug"
+          | "status"
+          | "subscription_ends_at"
+          | "trial_ends_at"
+          | "suspension_reason"
+        >
+      | Pick<
+          Tenant,
+          | "id"
+          | "slug"
+          | "status"
+          | "subscription_ends_at"
+          | "trial_ends_at"
+          | "suspension_reason"
+        >[]
+      | null;
+  };
+
+  const rows = ((memberships ?? []) as unknown as MembershipJoined[]).filter(
+    (m) => {
+      const t = Array.isArray(m.tenants) ? m.tenants[0] : m.tenants;
+      return Boolean(t?.slug);
+    }
+  );
+
+  if (rows.length === 0) {
+    return {
+      error:
+        "No active school or partner workspace is assigned to this account. Contact your administrator.",
+    };
+  }
+
+  const preferredRow =
+    (profile?.default_tenant_id
+      ? rows.find((r) => r.tenant_id === profile.default_tenant_id)
+      : undefined) ?? rows[0];
+
+  const tenant = Array.isArray(preferredRow.tenants)
+    ? preferredRow.tenants[0]
+    : preferredRow.tenants;
+
+  if (!tenant) {
+    return { error: "Assigned school workspace could not be found." };
+  }
+
+  const sub = evaluateSubscriptionStatus(tenant);
+  const subPath = sub.isLocked ? "/subscription-locked" : "/dashboard";
+
+  // Allow deep link back to user's own tenant route if specified
+  if (
+    !sub.isLocked &&
+    cleanNext &&
+    cleanNext.startsWith(`/tenant/${tenant.slug}/`) &&
+    !cleanNext.endsWith("/login")
+  ) {
+    return {
+      destination: origin.useSubdomains
+        ? buildTenantPortalEntryUrl({
+            slug: tenant.slug,
+            path: cleanNext.slice(`/tenant/${tenant.slug}`.length) || "/dashboard",
+            activeHost: origin.activeHost,
+            configuredRootDomain: origin.configuredRootDomain,
+            protocol: origin.protocol,
+          })
+        : cleanNext,
+    };
+  }
+
+  if (origin.useSubdomains) {
+    return {
+      destination: buildTenantPortalEntryUrl({
+        slug: tenant.slug,
+        path: subPath,
+        activeHost: origin.activeHost,
+        configuredRootDomain: origin.configuredRootDomain,
+        protocol: origin.protocol,
+      }),
+    };
+  }
+
+  return {
+    destination: `/tenant/${tenant.slug}${subPath}`,
+  };
+}

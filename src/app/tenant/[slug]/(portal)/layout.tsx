@@ -2,11 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import { connection } from "next/server";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { requireTenantSession } from "@/lib/auth/dal";
-import { formatTenantDisplayHost, toTenantHref } from "@/lib/tenant/host";
-import {
-  getRequestOriginInfo,
-  getTenantBasePath,
-} from "@/lib/tenant/server-routing";
+import { formatTenantDisplayHost } from "@/lib/tenant/host";
+import { getRequestOriginInfo } from "@/lib/tenant/server-routing";
 
 async function AuthorizedTenantShell({
   params,
@@ -17,10 +14,9 @@ async function AuthorizedTenantShell({
 }) {
   await connection();
   const { slug } = await params;
-  const [ctx, origin, basePath] = await Promise.all([
+  const [ctx, origin] = await Promise.all([
     requireTenantSession(slug),
     getRequestOriginInfo(),
-    getTenantBasePath(slug),
   ]);
 
   const badgeLabel =
@@ -43,11 +39,14 @@ async function AuthorizedTenantShell({
       userName={ctx.profile.full_name}
       userEmail={ctx.email}
       role={ctx.membership.role}
+      isSuperAdmin={ctx.profile.is_super_admin}
       subscriptionBadge={{
-        label: badgeLabel,
+        label: ctx.profile.is_super_admin
+          ? `Super Admin • ${badgeLabel}`
+          : badgeLabel,
         variant: ctx.subscription.isExpiringSoon ? "warning" : "success",
       }}
-      signOutRedirect={toTenantHref("/login", basePath)}
+      signOutRedirect="/login"
     >
       {children}
     </PortalShell>

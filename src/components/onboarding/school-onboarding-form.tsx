@@ -13,6 +13,7 @@ import {
   Loader2,
   Sparkles,
 } from "lucide-react";
+import { AccentColorPicker } from "@/components/ui/accent-color-picker";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -432,15 +433,14 @@ export function SchoolOnboardingForm({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="ob-color">Portal Accent Color</Label>
-                    <Input
+                    <AccentColorPicker
                       id="ob-color"
                       name="primaryColor"
-                      type="color"
                       value={primaryColor}
-                      onChange={(e) => setPrimaryColor(e.target.value)}
-                      className="h-10 p-1 cursor-pointer"
+                      onChange={setPrimaryColor}
+                      showPreviewPill
                     />
                   </div>
                 </div>
@@ -530,7 +530,12 @@ export function SchoolOnboardingForm({
           <div className="h-2 w-full" style={{ backgroundColor: primaryColor }} />
           <CardHeader>
             <Badge variant="outline" className="w-fit font-mono text-xs">
-              {slug || "your-school"}.{rootDomain}
+              {formatTenantDisplayHost({
+                slug: slug || "campus-slug",
+                activeHost,
+                configuredRootDomain: rootDomain,
+                useSubdomains,
+              })}
             </Badge>
             <CardTitle className="pt-2 text-lg">
               {schoolName || "Your School Campus"}

@@ -94,6 +94,8 @@ export function getRoleHomePath(role: AppRole): string {
   switch (role) {
     case "super_admin":
       return "/super-admin";
+    case "broker":
+      return "/broker";
     case "school_admin":
       return "/admin";
     case "accountant":
@@ -107,6 +109,7 @@ export function getRoleHomePath(role: AppRole): string {
 
 export const ROLE_DISPLAY_NAMES: Record<AppRole, string> = {
   super_admin: "Platform Super Admin",
+  broker: "Partner Broker",
   school_admin: "Principal / School Admin",
   accountant: "Fee Accountant",
   teacher: "Faculty / Teacher",

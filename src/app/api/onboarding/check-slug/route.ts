@@ -1,9 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getSessionUser, getUserProfile } from "@/lib/auth/dal";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isValidTenantSlug, RESERVED_SUBDOMAINS } from "@/lib/tenant/host";
 
 export async function GET(request: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json(
+      { available: false, reason: "Authentication required." },
+      { status: 401 }
+    );
+  }
+
+  const profile = await getUserProfile(user.id);
+  if (!profile?.is_super_admin) {
+    return NextResponse.json(
+      { available: false, reason: "Super Admin access required." },
+      { status: 403 }
+    );
+  }
+
   const rawSlug = request.nextUrl.searchParams.get("slug") ?? "";
   const slug = rawSlug.trim().toLowerCase();
 

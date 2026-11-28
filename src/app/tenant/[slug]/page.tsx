@@ -23,6 +23,7 @@ import {
 import {
   getSessionUser,
   getTenantMembershipForUser,
+  getUserProfile,
 } from "@/lib/auth/dal";
 import { hasSupabaseEnv } from "@/lib/env";
 import {
@@ -105,8 +106,14 @@ async function TenantHomeContent({
   }
 
   if (userIfConfigured) {
-    const tenant = await getTenantBySlug(slug);
+    const [tenant, profile] = await Promise.all([
+      getTenantBySlug(slug),
+      getUserProfile(userIfConfigured.id),
+    ]);
     if (tenant) {
+      if (profile?.is_super_admin) {
+        redirect(toTenantHref("/dashboard", basePath));
+      }
       const membership = await getTenantMembershipForUser(
         tenant.id,
         userIfConfigured.id

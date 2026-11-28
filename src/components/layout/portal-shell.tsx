@@ -2,12 +2,15 @@
 
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowUpCircle,
   Award,
   Banknote,
   BookOpen,
+  Briefcase,
+  Building2,
   CalendarCheck,
   ClipboardCheck,
   CreditCard,
@@ -49,7 +52,8 @@ interface NavItem {
   | "exams"
   | "comms"
   | "settings"
-  | "super";
+  | "super"
+  | "broker";
   badge?: string;
 }
 
@@ -80,6 +84,8 @@ function renderIcon(icon: NavItem["icon"]) {
       return <Settings {...props} />;
     case "super":
       return <ShieldCheck {...props} />;
+    case "broker":
+      return <Briefcase {...props} />;
   }
 }
 
@@ -88,7 +94,17 @@ export function getNavItemsForRole(role: AppRole): NavItem[] {
     case "super_admin":
       return [
         { label: "Platform Overview", href: "/super-admin", icon: "super" },
-        { label: "Onboard School", href: "/onboarding", icon: "admissions" },
+        { label: "Broker View", href: "/broker", icon: "broker" },
+        { label: "Provision Campus", href: "/onboarding", icon: "admissions" },
+      ];
+    case "broker":
+      return [
+        { label: "Partner Overview", href: "/broker", icon: "broker" },
+        {
+          label: "Request Onboarding",
+          href: "/broker#request-onboarding",
+          icon: "admissions",
+        },
       ];
     case "school_admin":
       return [
@@ -137,6 +153,8 @@ interface PortalShellProps {
   userName: string;
   userEmail: string | null;
   role: AppRole;
+  isSuperAdmin?: boolean;
+  superAdminSchools?: Array<{ slug: string; name: string }>;
   subscriptionBadge?: {
     label: string;
     variant: "success" | "warning" | "secondary";
@@ -148,15 +166,19 @@ interface PortalShellProps {
 export function PortalShell({
   workspaceName,
   workspaceSublabel,
-  accentColor = "#0f766e",
+  accentColor = "#065F46",
   userName,
   userEmail,
   role,
+  isSuperAdmin = false,
+  superAdminSchools = [],
   subscriptionBadge,
   signOutRedirect = "/login",
   children,
 }: PortalShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [selectedSchoolSlug, setSelectedSchoolSlug] = useState("");
+  const router = useRouter();
   const rawPathname = usePathname();
   const activePath = normalizePortalPath(rawPathname);
   const basePath = getTenantBasePathFromPathname(rawPathname);
@@ -174,6 +196,7 @@ export function PortalShell({
     if (
       baseHref === "/admin" ||
       baseHref === "/super-admin" ||
+      baseHref === "/broker" ||
       baseHref === "/accountant" ||
       baseHref === "/teacher"
     ) {
@@ -191,29 +214,31 @@ export function PortalShell({
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-card border-r border-border">
-      <div className="space-y-6 p-4">
+      <div className="space-y-5 p-4 overflow-y-auto">
         <div className="flex items-center gap-3 px-2 pt-1">
           <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
             style={{ backgroundColor: accentColor }}
           >
             <GraduationCap className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-foreground">
+            <p className="truncate font-heading text-sm font-bold text-foreground">
               {workspaceName}
             </p>
-            <p className="truncate font-mono text-xs text-muted-foreground">
+            <p className="truncate font-mono text-[11px] text-muted-foreground">
               {workspaceSublabel}
             </p>
           </div>
         </div>
 
-        <nav className="space-y-1">
+        <nav className="space-y-0.5">
           {navItems.map((item) => {
             const active = isNavActive(item.href);
             const targetHref =
-              role === "super_admin" ? item.href : toTenantHref(item.href, basePath);
+              role === "super_admin" || role === "broker"
+                ? item.href
+                : toTenantHref(item.href, basePath);
             return (
               <Link
                 key={item.label}
@@ -221,9 +246,9 @@ export function PortalShell({
                 prefetch={false}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
-                  "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  "flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                   active
-                    ? "bg-primary/10 text-primary font-semibold"
+                    ? "bg-accent text-accent-foreground font-semibold border border-emerald-200/80"
                     : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                 )}
               >
@@ -244,10 +269,10 @@ export function PortalShell({
 
       <div className="border-t border-border p-4 space-y-3">
         {subscriptionBadge ? (
-          <div className="flex items-center justify-between rounded-lg bg-secondary/70 px-3 py-2">
+          <div className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2">
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <CreditCard className="h-3.5 w-3.5" />
-              Plan
+              Status
             </span>
             <Badge variant={subscriptionBadge.variant}>
               {subscriptionBadge.label}
@@ -258,10 +283,12 @@ export function PortalShell({
         <div className="px-1">
           <p className="truncate text-sm font-medium text-foreground">{userName}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {ROLE_DISPLAY_NAMES[role]}
+            {isSuperAdmin ? "Platform Super Admin" : ROLE_DISPLAY_NAMES[role]}
           </p>
           {userEmail ? (
-            <p className="truncate text-[11px] text-muted-foreground">{userEmail}</p>
+            <p className="truncate font-mono text-[11px] text-muted-foreground">
+              {userEmail}
+            </p>
           ) : null}
         </div>
 
@@ -278,7 +305,7 @@ export function PortalShell({
   return (
     <div className="min-h-screen flex bg-background">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block lg:w-72 lg:shrink-0">
+      <aside className="hidden lg:block lg:w-68 lg:shrink-0">
         <div className="sticky top-0 h-screen">{sidebarContent}</div>
       </aside>
 
@@ -294,30 +321,75 @@ export function PortalShell({
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur-xs lg:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur-xs lg:px-6">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border lg:hidden"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border lg:hidden"
               aria-label="Toggle navigation"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-foreground lg:hidden">
-                {workspaceName}
-              </span>
-              <Badge variant="outline" className="hidden sm:inline-flex">
-                {ROLE_DISPLAY_NAMES[role]}
-              </Badge>
-            </div>
+
+            {isSuperAdmin && role !== "super_admin" ? (
+              <Button asChild variant="outline" size="sm" className="shrink-0">
+                <Link href="/super-admin">
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to Super Admin
+                </Link>
+              </Button>
+            ) : null}
+
+            <span className="truncate font-heading text-sm font-semibold text-foreground lg:hidden">
+              {workspaceName}
+            </span>
+            <Badge variant="outline" className="hidden sm:inline-flex shrink-0">
+              {isSuperAdmin && role !== "super_admin"
+                ? "Super Admin • Campus Access"
+                : ROLE_DISPLAY_NAMES[role]}
+            </Badge>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="hidden sm:inline">Tenant Isolated • RLS Active</span>
+          <div className="flex items-center gap-2.5 text-xs text-muted-foreground shrink-0">
+            {role === "super_admin" ? (
+              <div className="flex items-center gap-2">
+                {superAdminSchools.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    <Building2 className="hidden sm:block h-3.5 w-3.5 text-primary" />
+                    <select
+                      aria-label="School Admin Switcher"
+                      value={selectedSchoolSlug}
+                      onChange={(e) => {
+                        const slug = e.target.value;
+                        setSelectedSchoolSlug(slug);
+                        if (slug) {
+                          router.push(`/tenant/${slug}/dashboard`);
+                        }
+                      }}
+                      className="h-8 max-w-[200px] rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+                    >
+                      <option value="">School Admin ▾</option>
+                      {superAdminSchools.map((s) => (
+                        <option key={s.slug} value={s.slug}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="#schools">School Admin</Link>
+                  </Button>
+                )}
+              </div>
+            ) : null}
+
+            <span className="hidden md:inline font-mono text-[11px]">
+              RLS Active
+            </span>
             <span
-              className="h-2 w-2 rounded-full"
+              className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: accentColor }}
             />
           </div>
@@ -328,4 +400,3 @@ export function PortalShell({
     </div>
   );
 }
-

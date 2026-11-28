@@ -1,5 +1,9 @@
 import "server-only";
 import {
+  getSuperAdminBrokersAndLeads,
+  type SuperAdminBrokersOverview,
+} from "@/lib/brokers/queries";
+import {
   getSuperAdminAuditLogsData,
   type AuditLogJoinedRow,
 } from "@/lib/comms/queries";
@@ -52,6 +56,7 @@ export interface SuperAdminOverviewData {
   recentCredits: CreditAllocationLog[];
   recentSubscriptions: SubscriptionLedgerEntry[];
   recentAuditLogs: AuditLogJoinedRow[];
+  brokersOverview: SuperAdminBrokersOverview;
 }
 
 export async function getSuperAdminOverviewData(): Promise<SuperAdminOverviewData> {
@@ -75,41 +80,50 @@ export async function getSuperAdminOverviewData(): Promise<SuperAdminOverviewDat
       recentCredits: [],
       recentSubscriptions: [],
       recentAuditLogs: [],
+      brokersOverview: { brokers: [], leads: [] },
     };
   }
 
   const admin = createSupabaseAdminClient();
 
-  const [tenantsRes, plansRes, studentsRes, creditsRes, subsRes, recentAuditLogs] =
-    await Promise.all([
-      admin
-        .from("tenants")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      admin
-        .from("subscription_plans")
-        .select("*")
-        .order("sort_order", { ascending: true }),
-      admin
-        .from("students")
-        .select("tenant_id")
-        .eq("status", "active"),
-      admin
-        .from("credit_allocations")
-        .select(
-          "id, tenant_id, channel, credits_delta, balance_after, reason, created_at, tenants(name, slug)"
-        )
-        .order("created_at", { ascending: false })
-        .limit(25),
-      admin
-        .from("tenant_subscriptions")
-        .select(
-          "id, tenant_id, status, billing_cycle, price_pkr, period_start, period_end, payment_reference, notes, created_at, tenants(name, slug), subscription_plans(name, code)"
-        )
-        .order("created_at", { ascending: false })
-        .limit(25),
-      getSuperAdminAuditLogsData(),
-    ]);
+  const [
+    tenantsRes,
+    plansRes,
+    studentsRes,
+    creditsRes,
+    subsRes,
+    recentAuditLogs,
+    brokersOverview,
+  ] = await Promise.all([
+    admin
+      .from("tenants")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    admin
+      .from("subscription_plans")
+      .select("*")
+      .order("sort_order", { ascending: true }),
+    admin
+      .from("students")
+      .select("tenant_id")
+      .eq("status", "active"),
+    admin
+      .from("credit_allocations")
+      .select(
+        "id, tenant_id, channel, credits_delta, balance_after, reason, created_at, tenants(name, slug)"
+      )
+      .order("created_at", { ascending: false })
+      .limit(25),
+    admin
+      .from("tenant_subscriptions")
+      .select(
+        "id, tenant_id, status, billing_cycle, price_pkr, period_start, period_end, payment_reference, notes, created_at, tenants(name, slug), subscription_plans(name, code)"
+      )
+      .order("created_at", { ascending: false })
+      .limit(25),
+    getSuperAdminAuditLogsData(),
+    getSuperAdminBrokersAndLeads(),
+  ]);
 
   const plans = (plansRes.data ?? []) as SubscriptionPlan[];
   const planMap = new Map(plans.map((p) => [p.id, p]));
@@ -173,6 +187,7 @@ export async function getSuperAdminOverviewData(): Promise<SuperAdminOverviewDat
     recentCredits,
     recentSubscriptions,
     recentAuditLogs,
+    brokersOverview,
   };
 }
 

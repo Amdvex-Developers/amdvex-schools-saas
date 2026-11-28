@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import * as z from "zod";
+import { resolveAuthenticatedHomeDestination } from "@/lib/auth/dal";
 import { hasSupabaseEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getTenantBySlug } from "@/lib/tenant/context";
@@ -28,7 +29,11 @@ export interface AuthFormState {
   };
 }
 
-export async function signInSuperAdminAction(
+/**
+ * Single Unified Login for Super Admin, Brokers, School Admins, Accountants, Teachers, and Parents.
+ * Automatically resolves user role and routes to the isolated destination.
+ */
+export async function signInUnifiedAction(
   _prevState: AuthFormState,
   formData: FormData
 ): Promise<AuthFormState> {
@@ -54,8 +59,7 @@ export async function signInSuperAdminAction(
     };
   }
 
-  const nextPathRaw = String(formData.get("next") || "/super-admin");
-  const nextPath = nextPathRaw.startsWith("/") ? nextPathRaw : "/super-admin";
+  const nextPathRaw = String(formData.get("next") || "").trim();
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword({
@@ -67,21 +71,28 @@ export async function signInSuperAdminAction(
     return { error: error?.message || "Invalid email or password." };
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("is_super_admin")
-    .eq("id", data.user.id)
-    .maybeSingle();
+  const resolved = await resolveAuthenticatedHomeDestination(
+    data.user.id,
+    nextPathRaw || null
+  );
 
-  if (!profile?.is_super_admin) {
+  if (resolved.error || !resolved.destination) {
     await supabase.auth.signOut();
     return {
       error:
-        "This portal is restricted to platform Super Admins. School users should sign in on their school subdomain.",
+        resolved.error ||
+        "Your account does not have an active role assignment.",
     };
   }
 
-  redirect(nextPath);
+  redirect(resolved.destination);
+}
+
+export async function signInSuperAdminAction(
+  prevState: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  return signInUnifiedAction(prevState, formData);
 }
 
 export async function signInTenantAction(
@@ -113,7 +124,7 @@ export async function signInTenantAction(
 
   const tenant = await getTenantBySlug(tenantSlug);
   if (!tenant) {
-    return { error: "School workspace not found for this subdomain." };
+    return { error: "School workspace not found for this campus." };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -126,14 +137,26 @@ export async function signInTenantAction(
     return { error: error?.message || "Invalid email or password." };
   }
 
-  // Strictly verify the user holds an active membership in THIS school tenant
-  const { data: membership } = await supabase
-    .from("tenant_memberships")
-    .select("role, is_active")
-    .eq("tenant_id", tenant.id)
-    .eq("user_id", data.user.id)
-    .eq("is_active", true)
-    .maybeSingle();
+  const [{ data: profile }, { data: membership }] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("is_super_admin")
+      .eq("id", data.user.id)
+      .maybeSingle(),
+    supabase
+      .from("tenant_memberships")
+      .select("role, is_active")
+      .eq("tenant_id", tenant.id)
+      .eq("user_id", data.user.id)
+      .eq("is_active", true)
+      .maybeSingle(),
+  ]);
+
+  const basePath = await getTenantBasePath(tenantSlug);
+
+  if (profile?.is_super_admin) {
+    redirect(toTenantHref("/dashboard", basePath));
+  }
 
   if (!membership) {
     await supabase.auth.signOut();
@@ -142,9 +165,6 @@ export async function signInTenantAction(
     };
   }
 
-  const basePath = await getTenantBasePath(tenantSlug);
-
-  // Enforce subscription status immediately upon school login
   const subscription = evaluateSubscriptionStatus(tenant);
   if (subscription.isLocked) {
     redirect(toTenantHref("/subscription-locked", basePath));
@@ -171,4 +191,3 @@ export async function signOutAction(redirectTo = "/login") {
   }
   redirect(redirectTo.startsWith("/") ? redirectTo : "/login");
 }
-

@@ -15,6 +15,10 @@ describe("PostgreSQL Multi-Tenant Schema & RLS Integrity", () => {
     path.resolve(process.cwd(), "supabase/migrations/0003_functions_and_triggers.sql"),
     "utf8"
   );
+  const brokerSql = fs.readFileSync(
+    path.resolve(process.cwd(), "supabase/migrations/0008_brokers_and_restricted_portal.sql"),
+    "utf8"
+  );
 
   it("enables Row-Level Security and defines policies on every public table", () => {
     const tableMatches = [
@@ -30,6 +34,15 @@ describe("PostgreSQL Multi-Tenant Schema & RLS Integrity", () => {
       const policyRegex = new RegExp(`ON public\\.${table}\\s+FOR\\s+`, "i");
       expect(rlsSql).toMatch(policyRegex);
     }
+
+    for (const brokerTable of ["brokers", "broker_leads"]) {
+      expect(brokerSql).toContain(
+        `ALTER TABLE public.${brokerTable} ENABLE ROW LEVEL SECURITY;`
+      );
+      expect(brokerSql).toMatch(
+        new RegExp(`ON public\\.${brokerTable}\\s+FOR\\s+`, "i")
+      );
+    }
   });
 
   it("keeps RLS SECURITY DEFINER helpers in non-exposed private schema with empty search_path", () => {
@@ -37,5 +50,7 @@ describe("PostgreSQL Multi-Tenant Schema & RLS Integrity", () => {
     expect(rlsSql).not.toMatch(/CREATE OR REPLACE FUNCTION public\.(is_super_admin|has_tenant_access)/);
     expect(rlsSql).not.toMatch(/auth\.role\(\)/);
     expect(fnSql).toContain("SET search_path = ''");
+    expect(brokerSql).toContain("CREATE OR REPLACE FUNCTION private.current_broker_id()");
+    expect(brokerSql).toContain("SET search_path = ''");
   });
 });

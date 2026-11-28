@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { ArrowLeft } from "lucide-react";
 import { SchoolOnboardingForm } from "@/components/onboarding/school-onboarding-form";
 import { Button } from "@/components/ui/button";
+import { requireSuperAdmin } from "@/lib/auth/dal";
 import { hasServiceRoleEnv } from "@/lib/env";
 import { getPublicSubscriptionPlans } from "@/lib/tenant/context";
 import { getRequestOriginInfo } from "@/lib/tenant/server-routing";
@@ -14,6 +15,8 @@ async function OnboardingContent({
   searchParams: Promise<{ plan?: string }>;
 }) {
   await connection();
+  await requireSuperAdmin("/onboarding");
+
   const [{ plan: selectedPlanCode }, plans, origin] = await Promise.all([
     searchParams,
     getPublicSubscriptionPlans(),
@@ -25,15 +28,15 @@ async function OnboardingContent({
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex items-center justify-between">
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/">
+        <Button asChild variant="outline" size="sm">
+          <Link href="/super-admin">
             <ArrowLeft className="h-4 w-4" />
-            Back to Plans
+            Back to Super Admin
           </Link>
         </Button>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/login">Platform Super Admin</Link>
-        </Button>
+        <span className="rounded-md border border-border bg-card px-2.5 py-1 font-mono text-xs text-muted-foreground">
+          Restricted • Super Admin Provisioning
+        </span>
       </div>
 
       <SchoolOnboardingForm
