@@ -90,6 +90,8 @@ async function main() {
     full_name: fullName,
     email,
     is_super_admin: true,
+    role: "super_admin",
+    default_tenant_id: null,
   });
 
   if (profileErr) {

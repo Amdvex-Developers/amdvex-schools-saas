@@ -357,6 +357,7 @@ export async function addSchoolStaffAction(
         full_name: parsed.data.fullName,
         phone: normalizedPhone,
         cnic: parsed.data.cnic || null,
+        role: parsed.data.role,
         default_tenant_id: ctx.tenant.id,
       })
       .eq("id", targetUserId);

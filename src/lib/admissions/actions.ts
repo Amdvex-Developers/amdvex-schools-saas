@@ -248,6 +248,7 @@ async function provisionParentPortalUser(options: {
       full_name: options.fullName,
       phone: options.phone,
       cnic: options.cnic || null,
+      role: "parent",
       default_tenant_id: options.tenant.id,
     })
     .eq("id", newUserId);

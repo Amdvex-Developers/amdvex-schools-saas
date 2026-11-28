@@ -157,15 +157,24 @@ export async function superAdminCreateBrokerAction(
   }
 
   const userId = authData.user.id;
-  await admin
-    .from("profiles")
-    .update({
+  const { error: profileErr } = await admin.from("profiles").upsert(
+    {
+      id: userId,
+      email: parsed.data.email,
       full_name: parsed.data.fullName,
       phone: normalizedPhone,
       cnic: parsed.data.cnic || null,
       is_super_admin: false,
-    })
-    .eq("id", userId);
+      role: "broker",
+      default_tenant_id: null,
+    },
+    { onConflict: "id" }
+  );
+
+  if (profileErr) {
+    await admin.auth.admin.deleteUser(userId);
+    return { error: profileErr.message };
+  }
 
   const { error: insertErr } = await admin.from("brokers").insert({
     user_id: userId,

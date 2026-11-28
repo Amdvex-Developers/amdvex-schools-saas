@@ -219,6 +219,7 @@ export interface UserProfile {
   cnic: string | null;
   avatar_url: string | null;
   is_super_admin: boolean;
+  role?: AppRole | null;
   default_tenant_id: string | null;
 }
 

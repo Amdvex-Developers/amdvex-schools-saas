@@ -337,6 +337,7 @@ export async function provisionSchoolAndPrincipal(
       full_name: input.principalName,
       phone: principalPhone,
       cnic: input.principalCnic || null,
+      role: "school_admin",
       default_tenant_id: tenant.id,
     })
     .eq("id", userId);

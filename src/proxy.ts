@@ -47,12 +47,15 @@ export async function proxy(request: NextRequest) {
   });
 
   let isAuthenticated = false;
+  let userId: string | null = null;
+  let jwtRole: string | null = null;
+  let supabase: ReturnType<typeof createServerClient> | null = null;
   const hasAuthCookie = request.cookies
     .getAll()
     .some((c) => c.name.includes("-auth-token"));
 
   if (hasSupabaseEnv() && hasAuthCookie) {
-    const supabase = createServerClient(
+    supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       {
@@ -78,7 +81,58 @@ export async function proxy(request: NextRequest) {
     );
 
     const { data, error } = await supabase.auth.getClaims();
-    isAuthenticated = Boolean(!error && data?.claims?.sub);
+    const sub = data?.claims?.sub;
+    isAuthenticated = Boolean(!error && typeof sub === "string" && sub);
+    if (isAuthenticated && typeof sub === "string") {
+      userId = sub;
+      const appMeta = (
+        data?.claims as { app_metadata?: Record<string, unknown> } | undefined
+      )?.app_metadata;
+      jwtRole = typeof appMeta?.role === "string" ? appMeta.role : null;
+    }
+  }
+
+  let cachedAccess:
+    | {
+        isSuperAdmin: boolean;
+        profileRole: string | null;
+        isActiveBroker: boolean;
+      }
+    | null
+    | undefined;
+
+  async function getMiddlewareAccess() {
+    if (cachedAccess !== undefined) return cachedAccess;
+    if (!supabase || !userId) {
+      cachedAccess = null;
+      return cachedAccess;
+    }
+    const [{ data: profileRow, error: profileErr }, { data: brokerRow }] =
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .select("is_super_admin, role")
+          .eq("id", userId)
+          .maybeSingle(),
+        supabase
+          .from("brokers")
+          .select("status")
+          .eq("user_id", userId)
+          .maybeSingle(),
+      ]);
+
+    if (profileErr) {
+      cachedAccess = null;
+      return cachedAccess;
+    }
+
+    cachedAccess = {
+      isSuperAdmin: Boolean(profileRow?.is_super_admin),
+      profileRole:
+        typeof profileRow?.role === "string" ? profileRow.role : null,
+      isActiveBroker: brokerRow?.status === "active",
+    };
+    return cachedAccess;
   }
 
   // --------------------------------------------------------------------------
@@ -111,6 +165,30 @@ export async function proxy(request: NextRequest) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", `${pathname}${search}`);
       return copyCookies(response, NextResponse.redirect(loginUrl));
+    }
+
+    // Block partner brokers from accessing any school subdomain workspace
+    if (
+      hasSupabaseEnv() &&
+      isAuthenticated &&
+      pathname !== "/unauthorized" &&
+      pathname !== "/login"
+    ) {
+      if (jwtRole === "broker") {
+        return copyCookies(
+          response,
+          NextResponse.redirect(new URL("/unauthorized", request.url))
+        );
+      }
+      if (isProtectedTenantRoute) {
+        const access = await getMiddlewareAccess();
+        if (access && !access.isSuperAdmin && access.profileRole === "broker") {
+          return copyCookies(
+            response,
+            NextResponse.redirect(new URL("/unauthorized", request.url))
+          );
+        }
+      }
     }
 
     // Avoid double-prefixing if path already starts with /tenant/<slug>
@@ -153,7 +231,7 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Optimistic auth check for path-based school portal routes (`/tenant/<slug>/*`)
+  // Optimistic auth & broker-block check for path-based school portal routes (`/tenant/<slug>/*`)
   const pathTenantMatch = pathname.match(/^\/tenant\/([a-z0-9-]+)(\/.*)?$/i);
   if (pathTenantMatch?.[1]) {
     const subPath = pathTenantMatch[2] || "/";
@@ -166,21 +244,74 @@ export async function proxy(request: NextRequest) {
       loginUrl.searchParams.set("next", `${pathname}${search}`);
       return copyCookies(response, NextResponse.redirect(loginUrl));
     }
+
+    if (
+      hasSupabaseEnv() &&
+      isAuthenticated &&
+      subPath !== "/unauthorized" &&
+      subPath !== "/login"
+    ) {
+      if (jwtRole === "broker") {
+        return copyCookies(
+          response,
+          NextResponse.redirect(new URL("/unauthorized", request.url))
+        );
+      }
+      if (isProtectedPathTenantRoute) {
+        const access = await getMiddlewareAccess();
+        if (access && !access.isSuperAdmin && access.profileRole === "broker") {
+          return copyCookies(
+            response,
+            NextResponse.redirect(new URL("/unauthorized", request.url))
+          );
+        }
+      }
+    }
   }
 
-  // Optimistic auth check for Super Admin, restricted Onboarding, and Broker Portals
-  const isProtectedRootRoute =
+  // Optimistic auth check & role enforcement for Super Admin, Onboarding, and Broker Portals
+  const isSuperAdminOrOnboardingRoute =
     pathname === "/super-admin" ||
     pathname.startsWith("/super-admin/") ||
     pathname === "/onboarding" ||
-    pathname.startsWith("/onboarding/") ||
-    pathname === "/broker" ||
-    pathname.startsWith("/broker/");
+    pathname.startsWith("/onboarding/");
+  const isBrokerRoute =
+    pathname === "/broker" || pathname.startsWith("/broker/");
 
-  if (hasSupabaseEnv() && isProtectedRootRoute && !isAuthenticated) {
+  if (
+    hasSupabaseEnv() &&
+    (isSuperAdminOrOnboardingRoute || isBrokerRoute) &&
+    !isAuthenticated
+  ) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     return copyCookies(response, NextResponse.redirect(loginUrl));
+  }
+
+  if (hasSupabaseEnv() && isAuthenticated && isSuperAdminOrOnboardingRoute) {
+    if (jwtRole === "broker") {
+      return copyCookies(
+        response,
+        NextResponse.redirect(new URL("/unauthorized", request.url))
+      );
+    }
+    const access = await getMiddlewareAccess();
+    if (access && !access.isSuperAdmin) {
+      return copyCookies(
+        response,
+        NextResponse.redirect(new URL("/unauthorized", request.url))
+      );
+    }
+  }
+
+  if (hasSupabaseEnv() && isAuthenticated && isBrokerRoute) {
+    const access = await getMiddlewareAccess();
+    if (access && !access.isSuperAdmin && !access.isActiveBroker) {
+      return copyCookies(
+        response,
+        NextResponse.redirect(new URL("/unauthorized", request.url))
+      );
+    }
   }
 
   return response;

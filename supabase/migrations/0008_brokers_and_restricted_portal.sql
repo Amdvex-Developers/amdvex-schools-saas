@@ -3,6 +3,100 @@
 -- PostgreSQL / Supabase Migration 0008
 -- ============================================================================
 
+-- Ensure public.app_role enum includes 'broker' and profiles supports explicit role metadata
+ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'broker';
+
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS role text;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'profiles_role_chk'
+      AND conrelid = 'public.profiles'::regclass
+  ) THEN
+    ALTER TABLE public.profiles
+      ADD CONSTRAINT profiles_role_chk
+      CHECK (
+        role IS NULL OR role IN (
+          'super_admin',
+          'broker',
+          'school_admin',
+          'accountant',
+          'teacher',
+          'parent'
+        )
+      );
+  END IF;
+END
+$$;
+
+UPDATE public.profiles p
+SET role = CASE
+  WHEN p.is_super_admin THEN 'super_admin'
+  ELSE (
+    SELECT tm.role::text
+    FROM public.tenant_memberships tm
+    WHERE tm.user_id = p.id
+      AND tm.is_active = true
+    ORDER BY tm.created_at DESC
+    LIMIT 1
+  )
+END
+WHERE p.role IS NULL;
+
+CREATE OR REPLACE FUNCTION public.guard_profile_privilege_escalation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (select auth.uid()) IS NOT NULL AND NOT private.is_super_admin() THEN
+    IF NEW.is_super_admin IS DISTINCT FROM OLD.is_super_admin
+       OR NEW.role IS DISTINCT FROM OLD.role THEN
+      RAISE EXCEPTION 'Only platform super admins can modify profile roles or privilege flags.';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_role text;
+BEGIN
+  v_role := NULLIF(NEW.raw_app_meta_data ->> 'role', '');
+  IF v_role NOT IN ('super_admin', 'broker', 'school_admin', 'accountant', 'teacher', 'parent') THEN
+    v_role := NULL;
+  END IF;
+
+  INSERT INTO public.profiles (id, full_name, email, phone, role)
+  VALUES (
+    NEW.id,
+    COALESCE(
+      NEW.raw_user_meta_data ->> 'full_name',
+      pg_catalog.split_part(COALESCE(NEW.email, 'User'), '@', 1)
+    ),
+    NEW.email,
+    NEW.phone,
+    v_role
+  )
+  ON CONFLICT (id) DO UPDATE
+    SET email = EXCLUDED.email,
+        phone = COALESCE(EXCLUDED.phone, public.profiles.phone),
+        role = COALESCE(public.profiles.role, EXCLUDED.role);
+  RETURN NEW;
+END;
+$$;
+
 -- ----------------------------------------------------------------------------
 -- 1. Brokers & Broker Leads Tables + Tenants Attribution Columns
 -- ----------------------------------------------------------------------------
@@ -264,3 +358,6 @@ $$;
 
 REVOKE ALL ON FUNCTION public.get_broker_referred_schools(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_broker_referred_schools(uuid) TO authenticated, service_role;
+
+-- Reload PostgREST schema cache immediately so REST/Supabase clients detect new tables & columns
+NOTIFY pgrst, 'reload schema';

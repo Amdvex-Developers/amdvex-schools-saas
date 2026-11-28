@@ -375,6 +375,13 @@ export async function resolveAuthenticatedHomeDestination(
     };
   }
 
+  if (profile?.role === "broker") {
+    return {
+      error:
+        "Partner Broker profile is missing or inactive. Contact platform administrator.",
+    };
+  }
+
   const client = hasServiceRoleEnv()
     ? createSupabaseAdminClient()
     : await createSupabaseServerClient();
