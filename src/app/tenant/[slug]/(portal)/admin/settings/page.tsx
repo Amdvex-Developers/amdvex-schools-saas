@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { WhatsAppIntegrationCard } from "@/components/comms/whatsapp-integration-card";
 import { CampusSettingsForm } from "@/components/school-admin/campus-settings-form";
 import { requireTenantSession } from "@/lib/auth/dal";
 import { getAppDomainConfig } from "@/lib/env";
@@ -38,6 +39,26 @@ async function CampusSettingsContent({
         r2Configured={data.r2Configured}
         rootDomain={rootDomain}
       />
+
+      <div className="space-y-3 pt-2">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">
+            WhatsApp Integration &amp; Automated Absent Alerts
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Link your school&apos;s WhatsApp via QR Code Scan (No API) or
+            Official Meta Cloud API, and customize automated absent alert
+            templates.
+          </p>
+        </div>
+        <WhatsAppIntegrationCard
+          id="whatsapp-integration"
+          slug={ctx.tenant.slug}
+          schoolName={ctx.tenant.name}
+          schoolPhone={ctx.tenant.phone}
+          config={data.whatsappConfig}
+        />
+      </div>
     </div>
   );
 }

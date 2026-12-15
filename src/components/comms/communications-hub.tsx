@@ -9,6 +9,7 @@ import {
   MessageSquare,
   MessageSquareCode,
   Pencil,
+  RotateCcw,
   Send,
   Sparkles,
   WalletCards,
@@ -51,6 +52,7 @@ import {
   queueBirthdayWishesAction,
   queueBulkAnnouncementAction,
   queueFeeDefaulterRemindersAction,
+  retrySingleNotificationAction,
   seedDefaultNotificationTemplatesAction,
   updateNotificationTemplateAction,
   type CommsActionState,
@@ -214,6 +216,8 @@ export function CommunicationsHub({
   const [tplSession, setTplSession] = useState(0);
   const [seedState, setSeedState] = useState<CommsActionState>({});
   const [seeding, setSeeding] = useState(false);
+  const [retryState, setRetryState] = useState<CommsActionState>({});
+  const [retryingId, setRetryingId] = useState<string | null>(null);
 
   const [bulkScope, setBulkScope] = useState<"all_active" | "class" | "section">(
     "all_active"
@@ -271,6 +275,14 @@ export function CommunicationsHub({
     setSeeding(false);
   }
 
+  async function handleRetrySingle(logId: string) {
+    setRetryingId(logId);
+    setRetryState({});
+    const res = await retrySingleNotificationAction(slug, logId);
+    setRetryState(res);
+    setRetryingId(null);
+  }
+
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
     return data.logs.filter((row) => {
@@ -322,19 +334,27 @@ export function CommunicationsHub({
               <span>WhatsApp Credits</span>
               <Badge
                 variant={
-                  data.whatsappConfig.providerMode !== "platform_managed" ||
-                  data.providerStatus.whatsappConfigured
-                    ? "success"
-                    : "secondary"
+                  data.whatsappConfig.providerMode === "qr_gateway"
+                    ? data.whatsappConfig.connectionStatus === "connected"
+                      ? "success"
+                      : "warning"
+                    : data.whatsappConfig.providerMode !== "platform_managed" ||
+                        data.providerStatus.whatsappConfigured
+                      ? "success"
+                      : "secondary"
                 }
               >
-                {data.whatsappConfig.providerMode === "meta_cloud_api"
-                  ? "School Meta API"
-                  : data.whatsappConfig.providerMode === "custom_gateway"
-                    ? "School Bridge"
-                    : data.providerStatus.whatsappConfigured
-                      ? "Platform API"
-                      : "Sandbox"}
+                {data.whatsappConfig.providerMode === "qr_gateway"
+                  ? data.whatsappConfig.connectionStatus === "connected"
+                    ? "QR Connected"
+                    : "QR Unlinked"
+                  : data.whatsappConfig.providerMode === "meta_cloud_api"
+                    ? "School Meta API"
+                    : data.whatsappConfig.providerMode === "custom_gateway"
+                      ? "School Bridge"
+                      : data.providerStatus.whatsappConfigured
+                        ? "Platform API"
+                        : "Sandbox"}
               </Badge>
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -493,6 +513,7 @@ export function CommunicationsHub({
         <TabsContent value="whatsapp">
           <WhatsAppIntegrationCard
             slug={slug}
+            schoolName={tenant.name}
             schoolPhone={tenant.phone}
             config={data.whatsappConfig}
           />
@@ -929,7 +950,8 @@ export function CommunicationsHub({
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              <SchoolActionFeedback state={retryState} />
               {filteredLogs.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   No notification logs match the selected filters.
@@ -943,6 +965,7 @@ export function CommunicationsHub({
                       <TableHead>Message Body</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Credits</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -971,6 +994,15 @@ export function CommunicationsHub({
                               Ref: {row.provider_message_id}
                             </div>
                           ) : null}
+                          {row.sent_at ? (
+                            <div className="mt-0.5 text-[10px] text-muted-foreground">
+                              Sent:{" "}
+                              {new Date(row.sent_at).toLocaleString("en-PK", {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              })}
+                            </div>
+                          ) : null}
                           {row.error_message ? (
                             <div className="mt-0.5 text-[11px] text-destructive">
                               {row.error_message}
@@ -984,6 +1016,24 @@ export function CommunicationsHub({
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs">
                           {row.credits_used}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {row.status === "failed" || row.status === "queued" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={retryingId === row.id}
+                              onClick={() => void handleRetrySingle(row.id)}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              {retryingId === row.id ? "Retrying..." : "Retry"}
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              —
+                            </span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}

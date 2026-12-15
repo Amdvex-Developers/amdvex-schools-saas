@@ -84,6 +84,7 @@ export type ExamTermType = "monthly" | "mid_term" | "final" | "custom";
 
 export type NotificationEvent =
   | "student_absent"
+  | "absent_alert"
   | "fee_challan_generated"
   | "fee_paid_receipt"
   | "fee_defaulter_reminder"
@@ -94,9 +95,18 @@ export type NotificationEvent =
 export type NotificationStatus = "queued" | "sent" | "delivered" | "failed";
 
 export type WhatsAppProviderMode =
+  | "qr_gateway"
   | "meta_cloud_api"
   | "custom_gateway"
   | "platform_managed";
+
+export type WhatsAppProviderType = "qr_gateway" | "cloud_api";
+
+export type WhatsAppConnectionStatus =
+  | "initializing"
+  | "qr_ready"
+  | "connected"
+  | "disconnected";
 
 export interface SubscriptionPlan {
   id: string;
@@ -655,12 +665,14 @@ export interface NotificationLog {
   recipient_phone: string;
   recipient_name: string | null;
   student_id: string | null;
+  attendance_date?: string | null;
   rendered_body: string;
   status: NotificationStatus;
   provider_message_id: string | null;
   credits_used: number;
   error_message: string | null;
   sent_by: string | null;
+  sent_at?: string | null;
   created_at: string;
 }
 
@@ -680,6 +692,10 @@ export interface TenantWhatsAppConfig {
   id: string;
   tenant_id: string;
   provider_mode: WhatsAppProviderMode;
+  provider_type?: WhatsAppProviderType;
+  connection_status?: WhatsAppConnectionStatus;
+  connected_phone?: string | null;
+  connected_name?: string | null;
   whatsapp_phone_number: string | null;
   meta_phone_number_id: string | null;
   meta_waba_id: string | null;
@@ -688,6 +704,8 @@ export interface TenantWhatsAppConfig {
   token_last4: string | null;
   auto_send_enabled: boolean;
   auto_on_absent: boolean;
+  auto_absent_enabled?: boolean;
+  absent_template?: string | null;
   auto_on_challan: boolean;
   auto_on_receipt: boolean;
   auto_on_exam_publish: boolean;
@@ -702,6 +720,10 @@ export interface TenantWhatsAppConfig {
 
 export interface TenantWhatsAppSafeView {
   providerMode: WhatsAppProviderMode;
+  providerType: WhatsAppProviderType;
+  connectionStatus: WhatsAppConnectionStatus;
+  connectedPhone: string | null;
+  connectedName: string | null;
   whatsappPhoneNumber: string | null;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
@@ -710,6 +732,8 @@ export interface TenantWhatsAppSafeView {
   tokenLast4: string | null;
   autoSendEnabled: boolean;
   autoOnAbsent: boolean;
+  autoAbsentEnabled: boolean;
+  absentTemplate: string;
   autoOnChallan: boolean;
   autoOnReceipt: boolean;
   autoOnExamPublish: boolean;

@@ -102,3 +102,14 @@ export function getCommsProviderEnv() {
   };
 }
 
+export function getWhatsAppGatewayEnv() {
+  const url = process.env.WHATSAPP_GATEWAY_URL?.trim().replace(/\/+$/, "") || null;
+  const secret = process.env.WHATSAPP_GATEWAY_SECRET?.trim() || null;
+
+  return {
+    configured: Boolean(url && secret),
+    url,
+    secret,
+  };
+}
+

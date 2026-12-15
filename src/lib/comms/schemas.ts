@@ -7,20 +7,26 @@ import type {
   WhatsAppProviderMode,
 } from "@/types/database";
 
+export const DEFAULT_QR_ABSENT_TEMPLATE =
+  "Assalam-o-Alaikum, aap ka bacha {student_name} (Class: {class_name}) aaj {date} ko school se gair-hazir (Absent) hai. — {school_name}";
+
 export const WHATSAPP_PROVIDER_MODES = [
-  "platform_managed",
+  "qr_gateway",
   "meta_cloud_api",
   "custom_gateway",
+  "platform_managed",
 ] as const satisfies readonly WhatsAppProviderMode[];
 
 export const WHATSAPP_PROVIDER_MODE_LABELS: Record<WhatsAppProviderMode, string> = {
-  platform_managed: "Platform Automated Router (Zero Setup)",
+  qr_gateway: "QR Code Scan (No API)",
   meta_cloud_api: "Official Meta WhatsApp Cloud API",
   custom_gateway: "School WhatsApp Web / Custom Bridge URL",
+  platform_managed: "Platform Automated Router (Zero Setup)",
 };
 
 export const NOTIFICATION_EVENT_VALUES = [
   "student_absent",
+  "absent_alert",
   "fee_challan_generated",
   "fee_paid_receipt",
   "fee_defaulter_reminder",
@@ -31,6 +37,7 @@ export const NOTIFICATION_EVENT_VALUES = [
 
 export const NOTIFICATION_EVENT_LABELS: Record<NotificationEvent, string> = {
   student_absent: "Daily Absence Alert",
+  absent_alert: "Daily Absence Alert (QR Auto)",
   fee_challan_generated: "Monthly Challan Issued",
   fee_paid_receipt: "Fee Payment Receipt",
   fee_defaulter_reminder: "Overdue Fee Reminder",
@@ -45,6 +52,8 @@ export const NOTIFICATION_EVENT_DESCRIPTIONS: Record<
 > = {
   student_absent:
     "Queued when teachers mark a student absent in daily shift attendance.",
+  absent_alert:
+    "Sent automatically via the campus WhatsApp session when a student is marked absent.",
   fee_challan_generated:
     "Queued when monthly barcoded fee challans are generated for a class.",
   fee_paid_receipt:
@@ -75,6 +84,7 @@ export const TEMPLATE_PLACEHOLDERS = [
   "{student_name}",
   "{father_name}",
   "{class_name}",
+  "{section}",
   "{amount}",
   "{due_date}",
   "{challan_no}",
@@ -84,6 +94,15 @@ export const TEMPLATE_PLACEHOLDERS = [
   "{shift}",
   "{school_name}",
   "{message}",
+] as const;
+
+export const ABSENT_TEMPLATE_PLACEHOLDERS = [
+  "{student_name}",
+  "{father_name}",
+  "{class_name}",
+  "{section}",
+  "{date}",
+  "{school_name}",
 ] as const;
 
 export const REPORT_EXPORT_TYPES = [
@@ -213,7 +232,8 @@ export const DispatchNotificationsSchema = z.object({
 
 export const SaveWhatsAppIntegrationSchema = z
   .object({
-    providerMode: z.enum(WHATSAPP_PROVIDER_MODES).default("platform_managed"),
+    providerMode: z.enum(WHATSAPP_PROVIDER_MODES).default("qr_gateway"),
+    providerType: z.enum(["qr_gateway", "cloud_api"]).optional(),
     whatsappPhoneNumber: z
       .string()
       .trim()
@@ -234,6 +254,13 @@ export const SaveWhatsAppIntegrationSchema = z
     accessToken: z.string().trim().max(600).optional(),
     hasExistingToken: z.boolean().default(false),
     autoSendEnabled: z.boolean().default(true),
+    autoAbsentEnabled: z.boolean().default(true),
+    absentTemplate: z
+      .string()
+      .trim()
+      .min(8, { error: "Absent template must be at least 8 characters." })
+      .max(800)
+      .optional(),
     autoOnAbsent: z.boolean().default(true),
     autoOnChallan: z.boolean().default(true),
     autoOnReceipt: z.boolean().default(true),
@@ -301,6 +328,7 @@ export interface TemplateVariableMap {
   student_name?: string | null;
   father_name?: string | null;
   class_name?: string | null;
+  section?: string | null;
   amount?: string | number | null;
   due_date?: string | null;
   challan_no?: string | null;
@@ -320,6 +348,7 @@ export function renderNotificationTemplate(
     ["{student_name}", vars.student_name ?? "Student"],
     ["{father_name}", vars.father_name ?? "Parent"],
     ["{class_name}", vars.class_name ?? ""],
+    ["{section}", vars.section ?? ""],
     [
       "{amount}",
       vars.amount !== null && vars.amount !== undefined

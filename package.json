@@ -7,6 +7,8 @@
   },
   "scripts": {
     "dev": "next dev",
+    "gateway": "npm --prefix whatsapp-gateway start",
+    "dev:all": "node scripts/dev-all.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

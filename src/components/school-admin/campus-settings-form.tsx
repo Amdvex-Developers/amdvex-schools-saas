@@ -349,10 +349,15 @@ export function CampusSettingsForm({
               API or Bridge webhook, and automated parent alerts.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-2">
             <Button asChild variant="outline" size="sm" className="w-full">
+              <a href="#whatsapp-integration">
+                Link WhatsApp / Scan QR Below
+              </a>
+            </Button>
+            <Button asChild variant="ghost" size="sm" className="w-full">
               <TenantLink href="/admin/communications">
-                Configure Automated WhatsApp
+                Open Delivery Logs &amp; Broadcasts
               </TenantLink>
             </Button>
           </CardContent>

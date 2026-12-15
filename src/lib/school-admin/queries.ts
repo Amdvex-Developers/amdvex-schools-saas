@@ -1,4 +1,5 @@
 import "server-only";
+import { toSafeWhatsAppView } from "@/lib/comms/templates-server";
 import { hasR2Env, hasServiceRoleEnv } from "@/lib/env";
 import type { AuthenticatedTenantContext } from "@/lib/auth/dal";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -18,6 +19,7 @@ import type {
   StaffMemberView,
   Subject,
   SubscriptionPlan,
+  TenantWhatsAppConfig,
 } from "@/types/database";
 
 export interface TenantCreditLogEntry {
@@ -227,11 +229,24 @@ export async function getSchoolAdminDashboardData(
 }
 
 export async function getCampusSettingsData(ctx: AuthenticatedTenantContext) {
-  const plan = await fetchTenantPlan(ctx.tenant.subscription_plan_id);
+  const supabase = await createSupabaseServerClient();
+  const [plan, waConfigRes] = await Promise.all([
+    fetchTenantPlan(ctx.tenant.subscription_plan_id),
+    supabase
+      .from("tenant_whatsapp_configs")
+      .select("*")
+      .eq("tenant_id", ctx.tenant.id)
+      .maybeSingle(),
+  ]);
+
   return {
     tenant: ctx.tenant,
     plan,
     r2Configured: hasR2Env(),
+    whatsappConfig: toSafeWhatsAppView(
+      (waConfigRes.data as TenantWhatsAppConfig | null) ?? null,
+      ctx.tenant.phone
+    ),
   };
 }
 

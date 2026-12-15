@@ -83,7 +83,7 @@ export const PublicOnboardingSchema = z.object({
     .min(8, { error: "Password must be at least 8 characters." })
     .max(72),
   whatsappProviderMode: z
-    .enum(["platform_managed", "meta_cloud_api", "custom_gateway"])
+    .enum(["qr_gateway", "platform_managed", "meta_cloud_api", "custom_gateway"])
     .default("platform_managed"),
   whatsappPhoneNumber: z
     .string()

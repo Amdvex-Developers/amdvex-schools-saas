@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import * as z from "zod";
+import { buildAbsentAlertLogInserts } from "@/lib/academics-ops/absent-alerts";
 import {
   computeStudentTermResults,
   DateSheetEntrySchema,
@@ -9,20 +11,26 @@ import {
   ExamTermSchema,
   MarkAttendanceBatchSchema,
   normalizeHhMm,
-  renderAbsentNotificationMessage,
   SaveClassSubjectMarksSchema,
   TimetableSlotSchema,
   UpdateStudentNarrativeSchema,
 } from "@/lib/academics-ops/schemas";
 import { requireTenantSession } from "@/lib/auth/dal";
+import { DEFAULT_QR_ABSENT_TEMPLATE } from "@/lib/comms/schemas";
 import {
   autoDispatchInsertedLogsIfEnabled,
+  dispatchNotificationBatchRows,
   loadTenantTemplateMap,
   loadTenantWhatsAppRuntimeConfig,
   resolveRenderedTemplate,
   shouldAutoDispatchWhatsApp,
 } from "@/lib/comms/templates-server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getTenantWhatsAppSessionStatus } from "@/lib/comms/whatsapp-gateway";
+import { hasServiceRoleEnv } from "@/lib/env";
+import {
+  createSupabaseAdminClient,
+  createSupabaseServerClient,
+} from "@/lib/supabase/server";
 import type {
   AttendanceRecord,
   ExamDateSheetEntry,
@@ -311,13 +319,45 @@ export async function submitClassAttendanceAction(
   }
 
   let queuedAlertsCount = 0;
-  let autoSentCount = 0;
-  if (parsed.data.queueAbsentAlerts) {
-    const absentUnnotified = parsed.data.entries.filter(
-      (e) => e.status === "absent" && !existingNotifiedMap.get(e.studentId)
-    );
+  let queuedChannelLabel = "WhatsApp";
+  const absentEntries = parsed.data.entries.filter((e) => e.status === "absent");
 
-    if (absentUnnotified.length > 0) {
+  if (absentEntries.length > 0) {
+    const isSmsSelected =
+      parsed.data.queueAbsentAlerts && parsed.data.alertChannel === "sms";
+    const waCfg = await loadTenantWhatsAppRuntimeConfig(ctx.tenant.id);
+
+    let shouldTriggerAlerts = false;
+    if (isSmsSelected) {
+      shouldTriggerAlerts = true;
+      queuedChannelLabel = "SMS";
+    } else {
+      const autoAbsentEnabled = Boolean(
+        waCfg?.autoSendEnabled &&
+          (waCfg?.autoAbsentEnabled ?? waCfg?.autoOnAbsent)
+      );
+      if (autoAbsentEnabled && waCfg) {
+        if (waCfg.providerMode === "qr_gateway") {
+          const liveSession = await getTenantWhatsAppSessionStatus(ctx.tenant.id);
+          shouldTriggerAlerts = liveSession.status === "connected";
+        } else if (waCfg.providerMode === "meta_cloud_api") {
+          shouldTriggerAlerts = Boolean(
+            waCfg.metaPhoneNumberId && waCfg.accessToken
+          );
+        } else if (waCfg.providerMode === "custom_gateway") {
+          shouldTriggerAlerts = Boolean(waCfg.customGatewayUrl);
+        } else {
+          shouldTriggerAlerts = true;
+        }
+      }
+    }
+
+    if (shouldTriggerAlerts) {
+      const dbClient = hasServiceRoleEnv()
+        ? createSupabaseAdminClient()
+        : supabase;
+      const absentStudentIds = absentEntries.map((e) => e.studentId);
+
       const studentsList =
         (studentsRes.data as Array<
           Pick<Student, "id" | "full_name" | "family_id">
@@ -325,101 +365,154 @@ export async function submitClassAttendanceAction(
       const studentMap = new Map(studentsList.map((s) => [s.id, s]));
       const familyIds = Array.from(new Set(studentsList.map((s) => s.family_id)));
 
-      const { data: famData } =
+      const [existingAlertLogsRes, famRes] = await Promise.all([
+        dbClient
+          .from("notification_logs")
+          .select("student_id")
+          .eq("tenant_id", ctx.tenant.id)
+          .eq("attendance_date", parsed.data.attendanceDate)
+          .in("event_type", ["absent_alert", "student_absent"])
+          .in("student_id", absentStudentIds)
+          .in("status", ["queued", "sent", "delivered"]),
         familyIds.length > 0
-          ? await supabase
+          ? supabase
               .from("families")
-              .select("id, father_name, father_phone")
+              .select("id, father_name, father_phone, guardian_phone, mother_phone")
               .eq("tenant_id", ctx.tenant.id)
               .in("id", familyIds)
-          : { data: [] };
+          : Promise.resolve({ data: [] }),
+      ]);
+
+      const alreadySentStudentIds = new Set<string>(
+        ((existingAlertLogsRes.data ?? []) as Array<{ student_id: string | null }>)
+          .map((row) => row.student_id)
+          .filter((id): id is string => Boolean(id))
+      );
+
+      for (const [studentId, notifiedAt] of existingNotifiedMap.entries()) {
+        if (notifiedAt) {
+          alreadySentStudentIds.add(studentId);
+        }
+      }
 
       const familyMap = new Map(
         (
-          (famData ?? []) as Array<
-            Pick<Family, "id" | "father_name" | "father_phone">
+          (famRes.data ?? []) as Array<
+            Pick<
+              Family,
+              "id" | "father_name" | "father_phone" | "guardian_phone" | "mother_phone"
+            >
           >
         ).map((f) => [f.id, f])
       );
 
-      const templateMap = await loadTenantTemplateMap(supabase, ctx.tenant.id);
+      let templateBody = waCfg?.absentTemplate || DEFAULT_QR_ABSENT_TEMPLATE;
+      let skipSmsDisabled = false;
+      if (isSmsSelected) {
+        const templateMap = await loadTenantTemplateMap(supabase, ctx.tenant.id);
+        const smsCustom = templateMap.get("student_absent:sms");
+        if (smsCustom && !smsCustom.isActive) {
+          skipSmsDisabled = true;
+        } else if (smsCustom?.bodyTemplate) {
+          templateBody = smsCustom.bodyTemplate;
+        }
+      }
 
-      const notifRows = absentUnnotified
-        .map((entry) => {
-          const st = studentMap.get(entry.studentId);
-          const fam = st ? familyMap.get(st.family_id) : undefined;
-          if (!st || !fam?.father_phone) return null;
-
-          const fallbackBody = renderAbsentNotificationMessage({
-            studentName: st.full_name,
-            fatherName: fam.father_name,
-            className: `${classNameLabel} - ${sectionNameLabel}`,
-            date: parsed.data.attendanceDate,
-            shift: parsed.data.shift,
-            schoolName: ctx.tenant.name,
+      const candidates = skipSmsDisabled
+        ? []
+        : absentEntries.map((entry) => {
+            const st = studentMap.get(entry.studentId);
+            const fam = st ? familyMap.get(st.family_id) : undefined;
+            const primaryPhone =
+              fam?.father_phone || fam?.guardian_phone || fam?.mother_phone || null;
+            return {
+              studentId: entry.studentId,
+              studentName: st?.full_name ?? "Student",
+              fatherName: fam?.father_name ?? "Parent",
+              recipientPhone: primaryPhone,
+            };
           });
 
-          const resolved = resolveRenderedTemplate({
-            templateMap,
-            eventType: "student_absent",
-            channel: parsed.data.alertChannel,
-            vars: {
-              student_name: st.full_name,
-              father_name: fam.father_name,
-              class_name: `${classNameLabel} - ${sectionNameLabel}`,
-              date: parsed.data.attendanceDate,
-              shift: parsed.data.shift,
-              school_name: ctx.tenant.name,
-            },
-            fallbackBody,
-          });
-
-          if (resolved.skippedDisabled) return null;
-
-          return {
-            tenant_id: ctx.tenant.id,
-            event_type: "student_absent" as const,
-            channel: parsed.data.alertChannel,
-            recipient_phone: fam.father_phone,
-            recipient_name: fam.father_name,
-            student_id: st.id,
-            rendered_body: resolved.body,
-            status: "queued" as const,
-            credits_used: 1,
-            sent_by: ctx.userId,
-          };
-        })
-        .filter((x): x is NonNullable<typeof x> => x !== null);
+      const isQrGateway = !isSmsSelected && waCfg?.providerMode === "qr_gateway";
+      const notifRows = buildAbsentAlertLogInserts({
+        tenantId: ctx.tenant.id,
+        actorUserId: ctx.userId,
+        schoolName: ctx.tenant.name,
+        className: classNameLabel,
+        sectionName: sectionNameLabel,
+        attendanceDate: parsed.data.attendanceDate,
+        shift: parsed.data.shift,
+        channel: isSmsSelected ? "sms" : "whatsapp",
+        eventType: isSmsSelected ? "student_absent" : "absent_alert",
+        templateBody,
+        creditsPerMessage: isQrGateway ? 0 : 1,
+        candidates,
+        alreadySentStudentIds,
+      });
 
       if (notifRows.length > 0) {
-        const { data: insertedLogs, error: nErr } = await supabase
+        const { data: insertedLogs, error: nErr } = await dbClient
           .from("notification_logs")
           .insert(notifRows)
           .select("*");
-        if (!nErr) {
-          queuedAlertsCount = notifRows.length;
-          await supabase
-            .from("attendance_records")
-            .update({ parent_notified_at: new Date().toISOString() })
-            .eq("tenant_id", ctx.tenant.id)
-            .eq("attendance_date", parsed.data.attendanceDate)
-            .eq("shift", parsed.data.shift)
-            .in(
-              "student_id",
-              notifRows.map((r) => r.student_id)
-            );
 
-          const autoRes = await autoDispatchInsertedLogsIfEnabled({
-            supabase,
-            tenantId: ctx.tenant.id,
-            actorUserId: ctx.userId,
-            schoolMask: ctx.tenant.short_name || ctx.tenant.name,
-            insertedLogs: (insertedLogs as NotificationLog[] | null) ?? [],
-            eventKey: "autoOnAbsent",
+        if (!nErr && insertedLogs && insertedLogs.length > 0) {
+          const logsToDispatch = insertedLogs as NotificationLog[];
+          queuedAlertsCount = logsToDispatch.length;
+
+          // Dispatch in the background after the response so Save Attendance returns immediately
+          const tenantId = ctx.tenant.id;
+          const actorUserId = ctx.userId;
+          const schoolMask = ctx.tenant.short_name || ctx.tenant.name;
+          const attendanceDate = parsed.data.attendanceDate;
+          const shift = parsed.data.shift;
+
+          after(async () => {
+            try {
+              const bgClient = hasServiceRoleEnv()
+                ? createSupabaseAdminClient()
+                : await createSupabaseServerClient();
+
+              await dispatchNotificationBatchRows({
+                supabase: bgClient,
+                tenantId,
+                actorUserId,
+                schoolMask,
+                logs: logsToDispatch,
+                allowRetry: false,
+              });
+
+              const { data: sentRows } = await bgClient
+                .from("notification_logs")
+                .select("student_id")
+                .eq("tenant_id", tenantId)
+                .in(
+                  "id",
+                  logsToDispatch.map((l) => l.id)
+                )
+                .in("status", ["sent", "delivered"]);
+
+              const notifiedStudentIds = Array.from(
+                new Set(
+                  ((sentRows ?? []) as Array<{ student_id: string | null }>)
+                    .map((r) => r.student_id)
+                    .filter((id): id is string => Boolean(id))
+                )
+              );
+
+              if (notifiedStudentIds.length > 0) {
+                await bgClient
+                  .from("attendance_records")
+                  .update({ parent_notified_at: new Date().toISOString() })
+                  .eq("tenant_id", tenantId)
+                  .eq("attendance_date", attendanceDate)
+                  .eq("shift", shift)
+                  .in("student_id", notifiedStudentIds);
+              }
+            } catch (err) {
+              console.error("Background absent alert dispatch error:", err);
+            }
           });
-          if (autoRes) {
-            autoSentCount = autoRes.sentCount;
-          }
         }
       }
     }
@@ -436,7 +529,7 @@ export async function submitClassAttendanceAction(
   revalidateAcademicsOpsPaths(ctx.tenant.slug);
   return {
     success: true,
-    message: `Saved ${parsed.data.attendanceDate} (${parsed.data.shift}) attendance: ${presentCount} present, ${absentCount} absent, ${lateCount} late${autoSentCount > 0 ? ` — auto-sent ${autoSentCount} WhatsApp alert(s)` : queuedAlertsCount > 0 ? ` — queued ${queuedAlertsCount} absent alert(s)` : ""}.`,
+    message: `Saved ${parsed.data.attendanceDate} (${parsed.data.shift}) attendance: ${presentCount} present, ${absentCount} absent, ${lateCount} late${queuedAlertsCount > 0 ? ` — ${queuedAlertsCount} ${queuedChannelLabel} absent alert(s) dispatching in background` : ""}.`,
   };
 }
 

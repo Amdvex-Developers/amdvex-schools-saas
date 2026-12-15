@@ -1,11 +1,14 @@
 import "server-only";
 import crypto from "node:crypto";
-import { getCommsProviderEnv } from "@/lib/env";
+import { sendViaTenantWhatsAppGateway } from "@/lib/comms/whatsapp-gateway";
+import { getCommsProviderEnv, getWhatsAppGatewayEnv } from "@/lib/env";
 import { normalizePkPhone } from "@/lib/pk-format";
 import type {
   NotificationChannel,
   NotificationEvent,
+  WhatsAppConnectionStatus,
   WhatsAppProviderMode,
+  WhatsAppProviderType,
 } from "@/types/database";
 
 export interface TenantWhatsAppRuntimeConfig {
@@ -13,12 +16,18 @@ export interface TenantWhatsAppRuntimeConfig {
   tenantSlug?: string | null;
   schoolName?: string | null;
   providerMode: WhatsAppProviderMode;
+  providerType?: WhatsAppProviderType;
+  connectionStatus?: WhatsAppConnectionStatus;
+  connectedPhone?: string | null;
+  connectedName?: string | null;
   whatsappPhoneNumber: string | null;
   metaPhoneNumberId: string | null;
   metaWabaId: string | null;
   customGatewayUrl: string | null;
   accessToken: string | null;
   autoSendEnabled: boolean;
+  autoAbsentEnabled?: boolean;
+  absentTemplate?: string | null;
   autoOnAbsent: boolean;
   autoOnChallan: boolean;
   autoOnReceipt: boolean;
@@ -55,7 +64,45 @@ async function dispatchWhatsAppMessage(
   normalizedPhone: string
 ): Promise<DispatchAttemptOutcome> {
   const env = getCommsProviderEnv();
+  const gwEnv = getWhatsAppGatewayEnv();
   const cfg = input.tenantWhatsApp;
+
+  // 0. Per-School QR-Code Baileys Gateway (No API required)
+  if (cfg?.providerMode === "qr_gateway") {
+    if (gwEnv.configured) {
+      const res = await sendViaTenantWhatsAppGateway({
+        tenantId: cfg.tenantId,
+        phone: normalizedPhone,
+        message: input.renderedBody,
+      });
+      if (!res.success) {
+        return {
+          logId: input.logId,
+          status: "failed",
+          providerMessageId: null,
+          errorMessage:
+            res.error ||
+            "School QR WhatsApp session is disconnected or failed to send.",
+          mode: "live",
+        };
+      }
+      return {
+        logId: input.logId,
+        status: "sent",
+        providerMessageId: res.messageId || makeSandboxId("whatsapp"),
+        errorMessage: null,
+        mode: "live",
+      };
+    }
+    return {
+      logId: input.logId,
+      status: "failed",
+      providerMessageId: null,
+      errorMessage:
+        "WHATSAPP_GATEWAY_URL / WHATSAPP_GATEWAY_SECRET not configured on server.",
+      mode: "live",
+    };
+  }
 
   // 1. Per-School Official Meta WhatsApp Cloud API
   if (cfg?.providerMode === "meta_cloud_api") {

@@ -5,13 +5,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  buildAbsentAlertLogInserts,
+  filterDeduplicatedAbsentCandidates,
+} from "../src/lib/academics-ops/absent-alerts";
+import {
   decryptSecret,
   encryptSecret,
   maskSecretTail,
 } from "../src/lib/comms/crypto";
 import { dispatchViaCommsProvider } from "../src/lib/comms/provider";
-import { SaveWhatsAppIntegrationSchema } from "../src/lib/comms/schemas";
+import {
+  DEFAULT_QR_ABSENT_TEMPLATE,
+  SaveWhatsAppIntegrationSchema,
+} from "../src/lib/comms/schemas";
 import { OnboardingWithWhatsAppSchema } from "../src/lib/super-admin/schemas";
+import {
+  extractPhoneFromBaileysUser,
+  formatPakistanJid,
+  normalizePakistanDigits,
+} from "../whatsapp-gateway/phone.js";
 
 describe("Per-School Automated WhatsApp Integration", () => {
   afterEach(() => {
@@ -176,5 +188,140 @@ describe("Per-School Automated WhatsApp Integration", () => {
       "ALTER TABLE public.tenant_whatsapp_configs ENABLE ROW LEVEL SECURITY;"
     );
     expect(sql).toContain("tenant_ids_for_roles(ARRAY['school_admin']");
+  });
+
+  it("normalizes Pakistani numbers to Baileys JID format", () => {
+    expect(normalizePakistanDigits("0300-1234567")).toBe("923001234567");
+    expect(normalizePakistanDigits("+92 321 7654321")).toBe("923217654321");
+    expect(normalizePakistanDigits("3001112233")).toBe("923001112233");
+    expect(formatPakistanJid("03001234567")).toBe("923001234567@s.whatsapp.net");
+    expect(formatPakistanJid("123")).toBeNull();
+    expect(extractPhoneFromBaileysUser("923001234567:12@s.whatsapp.net")).toBe(
+      "+923001234567"
+    );
+  });
+
+  it("routes QR Gateway messages with x-api-key and enforces absent-alert idempotency", async () => {
+    process.env.WHATSAPP_GATEWAY_URL = "http://localhost:4000";
+    process.env.WHATSAPP_GATEWAY_SECRET = "test-gw-secret";
+
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ success: true, messageId: "BAE5F1234567890" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const qrRes = await dispatchViaCommsProvider({
+      logId: "44444444-4444-4444-8444-444444444444",
+      channel: "whatsapp",
+      recipientPhone: "0300-1234567",
+      renderedBody: "Absent notice",
+      tenantWhatsApp: {
+        tenantId: "22222222-2222-4222-8222-222222222222",
+        providerMode: "qr_gateway",
+        providerType: "qr_gateway",
+        connectionStatus: "connected",
+        whatsappPhoneNumber: "+923001112233",
+        metaPhoneNumberId: null,
+        metaWabaId: null,
+        customGatewayUrl: null,
+        accessToken: null,
+        autoSendEnabled: true,
+        autoAbsentEnabled: true,
+        autoOnAbsent: true,
+        autoOnChallan: true,
+        autoOnReceipt: true,
+        autoOnExamPublish: true,
+        autoOnBirthday: true,
+      },
+    });
+
+    expect(qrRes.status).toBe("sent");
+    expect(qrRes.providerMessageId).toBe("BAE5F1234567890");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://localhost:4000/api/sessions/22222222-2222-4222-8222-222222222222/send",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "x-api-key": "test-gw-secret",
+        }),
+      })
+    );
+
+    const alreadySent = new Set(["stu-1"]);
+    const candidates = [
+      {
+        studentId: "stu-1",
+        studentName: "Ali Raza",
+        fatherName: "Raza Khan",
+        recipientPhone: "03001112233",
+      },
+      {
+        studentId: "stu-2",
+        studentName: "Bilal Ahmed",
+        fatherName: "Muhammad Tariq",
+        recipientPhone: "03217654321",
+      },
+      {
+        studentId: "stu-2",
+        studentName: "Bilal Ahmed",
+        fatherName: "Muhammad Tariq",
+        recipientPhone: "03217654321",
+      },
+      {
+        studentId: "stu-3",
+        studentName: "No Phone",
+        fatherName: "Guardian",
+        recipientPhone: null,
+      },
+    ];
+
+    expect(filterDeduplicatedAbsentCandidates(candidates, alreadySent)).toHaveLength(1);
+
+    const inserts = buildAbsentAlertLogInserts({
+      tenantId: "22222222-2222-4222-8222-222222222222",
+      actorUserId: "99999999-9999-4999-8999-999999999999",
+      schoolName: "Al-Noor Grammar School",
+      className: "Class 5",
+      sectionName: "A",
+      attendanceDate: "2026-12-15",
+      shift: "morning",
+      channel: "whatsapp",
+      eventType: "absent_alert",
+      templateBody: DEFAULT_QR_ABSENT_TEMPLATE,
+      creditsPerMessage: 0,
+      candidates,
+      alreadySentStudentIds: alreadySent,
+    });
+
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toMatchObject({
+      student_id: "stu-2",
+      event_type: "absent_alert",
+      channel: "whatsapp",
+      attendance_date: "2026-12-15",
+      credits_used: 0,
+      status: "queued",
+    });
+    expect(inserts[0].rendered_body).toContain("Bilal Ahmed");
+    expect(inserts[0].rendered_body).toContain("Class 5");
+    expect(inserts[0].rendered_body).toContain("Al-Noor Grammar School");
+  });
+
+  it("includes QR gateway schema & absent_alert dedupe index in migration 0009", () => {
+    const sql = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/0009_whatsapp_qr_gateway.sql"
+      ),
+      "utf8"
+    );
+    expect(sql).toContain("ADD VALUE IF NOT EXISTS 'qr_gateway'");
+    expect(sql).toContain("ADD VALUE IF NOT EXISTS 'absent_alert'");
+    expect(sql).toContain("auto_absent_enabled");
+    expect(sql).toContain("absent_template");
+    expect(sql).toContain("notification_logs_absent_dedupe_idx");
   });
 });

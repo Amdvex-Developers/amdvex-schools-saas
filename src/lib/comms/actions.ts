@@ -817,9 +817,14 @@ export async function saveWhatsAppIntegrationAction(
 
   const rawToken = String(formData.get("accessToken") ?? "").trim();
   const rawPhone = String(formData.get("whatsappPhoneNumber") ?? "").trim();
+  const rawProviderMode = String(formData.get("providerMode") || "qr_gateway");
+  const resolvedProviderType =
+    rawProviderMode === "meta_cloud_api" ? "cloud_api" : "qr_gateway";
+  const rawAbsentTemplate = String(formData.get("absentTemplate") ?? "").trim();
 
   const parsed = SaveWhatsAppIntegrationSchema.safeParse({
-    providerMode: formData.get("providerMode") || "platform_managed",
+    providerMode: rawProviderMode,
+    providerType: resolvedProviderType,
     whatsappPhoneNumber: rawPhone || undefined,
     metaPhoneNumberId:
       String(formData.get("metaPhoneNumberId") ?? "").trim() || undefined,
@@ -829,7 +834,15 @@ export async function saveWhatsAppIntegrationAction(
     accessToken: rawToken || undefined,
     hasExistingToken,
     autoSendEnabled: formData.get("autoSendEnabled") === "on",
-    autoOnAbsent: formData.get("autoOnAbsent") === "on",
+    autoAbsentEnabled:
+      formData.has("autoAbsentEnabled")
+        ? formData.get("autoAbsentEnabled") === "on"
+        : formData.get("autoOnAbsent") === "on",
+    absentTemplate: rawAbsentTemplate || undefined,
+    autoOnAbsent:
+      formData.has("autoAbsentEnabled")
+        ? formData.get("autoAbsentEnabled") === "on"
+        : formData.get("autoOnAbsent") === "on",
     autoOnChallan: formData.get("autoOnChallan") === "on",
     autoOnReceipt: formData.get("autoOnReceipt") === "on",
     autoOnExamPublish: formData.get("autoOnExamPublish") === "on",
@@ -852,26 +865,33 @@ export async function saveWhatsAppIntegrationAction(
     ? maskSecretTail(rawToken)
     : existingToken?.token_last4 ?? null;
 
-  const { error } = await supabase.from("tenant_whatsapp_configs").upsert(
-    {
-      tenant_id: ctx.tenant.id,
-      provider_mode: parsed.data.providerMode,
-      whatsapp_phone_number: normalizedPhone || null,
-      meta_phone_number_id: parsed.data.metaPhoneNumberId || null,
-      meta_waba_id: parsed.data.metaWabaId || null,
-      custom_gateway_url: parsed.data.customGatewayUrl || null,
-      encrypted_access_token: encryptedToken,
-      token_last4: tokenLast4,
-      auto_send_enabled: parsed.data.autoSendEnabled,
-      auto_on_absent: parsed.data.autoOnAbsent,
-      auto_on_challan: parsed.data.autoOnChallan,
-      auto_on_receipt: parsed.data.autoOnReceipt,
-      auto_on_exam_publish: parsed.data.autoOnExamPublish,
-      auto_on_birthday: parsed.data.autoOnBirthday,
-      updated_by: ctx.userId,
-    },
-    { onConflict: "tenant_id" }
-  );
+  const upsertPayload: Record<string, unknown> = {
+    tenant_id: ctx.tenant.id,
+    provider_mode: parsed.data.providerMode,
+    provider_type: resolvedProviderType,
+    whatsapp_phone_number: normalizedPhone || null,
+    meta_phone_number_id: parsed.data.metaPhoneNumberId || null,
+    meta_waba_id: parsed.data.metaWabaId || null,
+    custom_gateway_url: parsed.data.customGatewayUrl || null,
+    encrypted_access_token: encryptedToken,
+    token_last4: tokenLast4,
+    auto_send_enabled: parsed.data.autoSendEnabled,
+    auto_on_absent: parsed.data.autoOnAbsent,
+    auto_absent_enabled: parsed.data.autoAbsentEnabled,
+    auto_on_challan: parsed.data.autoOnChallan,
+    auto_on_receipt: parsed.data.autoOnReceipt,
+    auto_on_exam_publish: parsed.data.autoOnExamPublish,
+    auto_on_birthday: parsed.data.autoOnBirthday,
+    updated_by: ctx.userId,
+  };
+
+  if (parsed.data.absentTemplate) {
+    upsertPayload.absent_template = parsed.data.absentTemplate;
+  }
+
+  const { error } = await supabase
+    .from("tenant_whatsapp_configs")
+    .upsert(upsertPayload, { onConflict: "tenant_id" });
 
   if (error) {
     return { error: error.message };
@@ -977,6 +997,63 @@ export async function sendTestWhatsAppMessageAction(
   return {
     success: true,
     message: `Test WhatsApp ${attempt.status} to ${normalizedRecipient} via ${attempt.mode === "live" ? "School WhatsApp API" : "Sandbox Router"} (Ref: ${attempt.providerMessageId ?? "OK"}).`,
+  };
+}
+
+export async function retrySingleNotificationAction(
+  slug: string,
+  logId: string
+): Promise<CommsActionState> {
+  const ctx = await requireTenantSession(slug, {
+    allowedRoles: ["school_admin", "accountant", "teacher"],
+    nextPath: "/admin/communications",
+  });
+
+  if (!z.uuid().safeParse(logId).success) {
+    return { error: "Invalid notification log ID." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: logRow, error: fetchErr } = await supabase
+    .from("notification_logs")
+    .select("*")
+    .eq("tenant_id", ctx.tenant.id)
+    .eq("id", logId)
+    .maybeSingle();
+
+  if (fetchErr || !logRow) {
+    return { error: fetchErr?.message || "Notification log not found." };
+  }
+
+  const target = logRow as NotificationLog;
+  if (target.status !== "failed" && target.status !== "queued") {
+    return { error: "Only failed or queued alerts can be retried." };
+  }
+
+  const res = await dispatchNotificationBatchRows({
+    supabase,
+    tenantId: ctx.tenant.id,
+    actorUserId: ctx.userId,
+    schoolMask: ctx.tenant.short_name || ctx.tenant.name,
+    logs: [target],
+    allowRetry: true,
+  });
+
+  revalidateCommsPaths(ctx.tenant.slug);
+
+  if (res.error) {
+    return { error: res.error };
+  }
+  if (res.sentCount === 0) {
+    return {
+      error:
+        "Retry failed. Ensure the school WhatsApp session is connected in Settings and try again.",
+    };
+  }
+
+  return {
+    success: true,
+    message: `Retried message to ${target.recipient_phone} successfully.`,
   };
 }
 

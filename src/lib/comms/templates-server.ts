@@ -5,6 +5,7 @@ import {
   type TenantWhatsAppRuntimeConfig,
 } from "@/lib/comms/provider";
 import {
+  DEFAULT_QR_ABSENT_TEMPLATE,
   renderNotificationTemplate,
   type TemplateVariableMap,
 } from "@/lib/comms/schemas";
@@ -46,7 +47,11 @@ export function toSafeWhatsAppView(
 ): TenantWhatsAppSafeView {
   if (!row) {
     return {
-      providerMode: "platform_managed",
+      providerMode: "qr_gateway",
+      providerType: "qr_gateway",
+      connectionStatus: "disconnected",
+      connectedPhone: null,
+      connectedName: null,
       whatsappPhoneNumber: fallbackSchoolPhone ?? null,
       metaPhoneNumberId: null,
       metaWabaId: null,
@@ -55,6 +60,8 @@ export function toSafeWhatsAppView(
       tokenLast4: null,
       autoSendEnabled: true,
       autoOnAbsent: true,
+      autoAbsentEnabled: true,
+      absentTemplate: DEFAULT_QR_ABSENT_TEMPLATE,
       autoOnChallan: true,
       autoOnReceipt: true,
       autoOnExamPublish: true,
@@ -65,9 +72,19 @@ export function toSafeWhatsAppView(
     };
   }
 
+  const providerType =
+    row.provider_type ??
+    (row.provider_mode === "meta_cloud_api" ? "cloud_api" : "qr_gateway");
+  const autoAbsent = row.auto_absent_enabled ?? row.auto_on_absent;
+
   return {
     providerMode: row.provider_mode,
-    whatsappPhoneNumber: row.whatsapp_phone_number ?? fallbackSchoolPhone ?? null,
+    providerType,
+    connectionStatus: row.connection_status ?? "disconnected",
+    connectedPhone: row.connected_phone ?? null,
+    connectedName: row.connected_name ?? null,
+    whatsappPhoneNumber:
+      row.connected_phone ?? row.whatsapp_phone_number ?? fallbackSchoolPhone ?? null,
     metaPhoneNumberId: row.meta_phone_number_id,
     metaWabaId: row.meta_waba_id,
     customGatewayUrl: row.custom_gateway_url,
@@ -75,6 +92,8 @@ export function toSafeWhatsAppView(
     tokenLast4: row.token_last4,
     autoSendEnabled: row.auto_send_enabled,
     autoOnAbsent: row.auto_on_absent,
+    autoAbsentEnabled: autoAbsent,
+    absentTemplate: row.absent_template?.trim() || DEFAULT_QR_ABSENT_TEMPLATE,
     autoOnChallan: row.auto_on_challan,
     autoOnReceipt: row.auto_on_receipt,
     autoOnExamPublish: row.auto_on_exam_publish,
@@ -117,13 +136,19 @@ export async function loadTenantWhatsAppRuntimeConfig(
       tenantId,
       tenantSlug: tenantInfo?.slug ?? null,
       schoolName: tenantInfo?.name ?? null,
-      providerMode: "platform_managed",
+      providerMode: "qr_gateway",
+      providerType: "qr_gateway",
+      connectionStatus: "disconnected",
+      connectedPhone: null,
+      connectedName: null,
       whatsappPhoneNumber: tenantInfo?.phone ?? null,
       metaPhoneNumberId: null,
       metaWabaId: null,
       customGatewayUrl: null,
       accessToken: null,
       autoSendEnabled: true,
+      autoAbsentEnabled: true,
+      absentTemplate: DEFAULT_QR_ABSENT_TEMPLATE,
       autoOnAbsent: true,
       autoOnChallan: true,
       autoOnReceipt: true,
@@ -137,12 +162,21 @@ export async function loadTenantWhatsAppRuntimeConfig(
     tenantSlug: tenantInfo?.slug ?? null,
     schoolName: tenantInfo?.name ?? null,
     providerMode: row.provider_mode,
-    whatsappPhoneNumber: row.whatsapp_phone_number ?? tenantInfo?.phone ?? null,
+    providerType:
+      row.provider_type ??
+      (row.provider_mode === "meta_cloud_api" ? "cloud_api" : "qr_gateway"),
+    connectionStatus: row.connection_status ?? "disconnected",
+    connectedPhone: row.connected_phone ?? null,
+    connectedName: row.connected_name ?? null,
+    whatsappPhoneNumber:
+      row.connected_phone ?? row.whatsapp_phone_number ?? tenantInfo?.phone ?? null,
     metaPhoneNumberId: row.meta_phone_number_id,
     metaWabaId: row.meta_waba_id,
     customGatewayUrl: row.custom_gateway_url,
     accessToken: decryptSecret(row.encrypted_access_token),
     autoSendEnabled: row.auto_send_enabled,
+    autoAbsentEnabled: row.auto_absent_enabled ?? row.auto_on_absent,
+    absentTemplate: row.absent_template?.trim() || DEFAULT_QR_ABSENT_TEMPLATE,
     autoOnAbsent: row.auto_on_absent,
     autoOnChallan: row.auto_on_challan,
     autoOnReceipt: row.auto_on_receipt,
@@ -156,6 +190,9 @@ export function shouldAutoDispatchWhatsApp(
   eventKey?: AutoEventKey
 ): boolean {
   if (!cfg || !cfg.autoSendEnabled) return false;
+  if (eventKey === "autoOnAbsent") {
+    return Boolean(cfg.autoAbsentEnabled ?? cfg.autoOnAbsent);
+  }
   if (!eventKey) return true;
   return Boolean(cfg[eventKey]);
 }
@@ -268,9 +305,13 @@ export async function dispatchNotificationBatchRows(params: {
   }> = [];
 
   for (const log of params.logs) {
-    const cost = Math.max(1, Number(log.credits_used || 1));
+    const cost = Math.max(0, Number(log.credits_used ?? 1));
     const hasBalance =
-      log.channel === "sms" ? availableSms >= cost : availableWa >= cost;
+      cost === 0
+        ? true
+        : log.channel === "sms"
+          ? availableSms >= cost
+          : availableWa >= cost;
 
     if (!hasBalance) {
       rpcPayload.push({
