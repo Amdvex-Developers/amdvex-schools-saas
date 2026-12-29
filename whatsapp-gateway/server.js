@@ -400,6 +400,14 @@ app.use(
 );
 app.use(express.json({ limit: "256kb" }));
 
+app.get("/", (_req, res) => {
+  res.json({
+    ok: true,
+    service: "amdvex-whatsapp-gateway",
+    activeSessions: sessions.size,
+  });
+});
+
 app.get("/health", (_req, res) => {
   res.json({
     ok: true,
@@ -618,9 +626,9 @@ app.post("/api/sessions/:tenantId/send", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
   logger.info(
-    { port: PORT, sessionsRoot: SESSIONS_ROOT, authConfigured: Boolean(SECRET) },
+    { host: "0.0.0.0", port: PORT, sessionsRoot: SESSIONS_ROOT, authConfigured: Boolean(SECRET) },
     "Amdvex WhatsApp Gateway listening"
   );
   restoreExistingSessions();
